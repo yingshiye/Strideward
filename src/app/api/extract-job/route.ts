@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { GeminiError } from "@/lib/ai/gemini";
+import { reserveAiBudget } from "@/lib/ai/server/budget";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -62,6 +63,14 @@ export async function POST(request: NextRequest) {
   }
 
   const trimmedJd = jdText.trim().slice(0, MAX_JD_CHARS);
+
+  const budget = await reserveAiBudget(userData.user.id, "extract_job");
+  if (!budget.ok) {
+    return NextResponse.json(
+      { error: budget.message, code: budget.code },
+      { status: budget.status, headers: { "Retry-After": String(budget.retryAfterSec) } },
+    );
+  }
 
   let extracted: ExtractedJob;
   try {

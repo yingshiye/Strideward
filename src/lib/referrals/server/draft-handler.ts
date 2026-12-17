@@ -10,6 +10,7 @@
 //   - Rate-limited from the database (AI draft rows in the last minute and day).
 //   - Errors return a short code and a plain message; prompts, resumes, and raw model errors are never logged.
 import { z } from "zod";
+import { retryHeaders, type BudgetDecision } from "@/lib/ai/server/budget";
 import { checkCaptureLimit, type CaptureLimits } from "@/lib/planner/capture-auth";
 import { buildDraftPrompt, validateDrafts, type DraftInput, type DraftWarning, type Drafts } from "../ai";
 import type { ResumeFacts } from "../facts";
@@ -52,6 +53,8 @@ export type DraftDeps = {
   /** The writing rules you turned on. A failure here only means drafting without them. */
   loadRules?: (userId: string) => Promise<{ text: string; kind: MessageKind | null }[]>;
   generate: (prompt: string) => Promise<unknown>;
+  /** Reserves this call against the AI spend limits (see lib/ai/server/budget.ts). Routes must set it. */
+  reserveBudget: (userId: string) => Promise<BudgetDecision>;
   saveDrafts: (userId: string, askId: string, drafts: Drafts) => Promise<void>;
   limits?: CaptureLimits;
 };
@@ -149,6 +152,9 @@ export async function handleDraft(request: Request, deps: DraftDeps): Promise<Re
       examples,
       rules,
     };
+
+    const budget = await deps.reserveBudget(userId);
+    if (!budget.ok) return err(budget.status, budget.code, budget.message, retryHeaders(budget));
 
     let output: unknown;
     try {

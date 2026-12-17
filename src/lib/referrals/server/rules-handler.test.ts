@@ -21,6 +21,7 @@ function deps(over: Partial<RulesDeps> = {}) {
     countCallsSince: async () => 0,
     loadPairs: async () => pairs(6),
     loadRules: async () => [],
+    reserveBudget: async () => ({ ok: true }),
     generate: async (p) => (prompts.push(p), good),
     saveSuggested: async (_u, rules) => (saved.push(rules), rules.length),
     ...over,
@@ -131,4 +132,12 @@ test("generateRulesWithClaude throws when the model did not call submit_rules, b
   const traces: AiTrace[] = [];
   await assert.rejects(generateRulesWithClaude("p", { apiKey: "k", sink: (t) => traces.push(t), call: async () => turn([]) }));
   assert.equal(traces.length, 1);
+});
+
+test("a refused AI budget stops the rule update before the model", async () => {
+  const { d, saved, prompts } = deps({ reserveBudget: async () => ({ ok: false, status: 429, code: "rate_limited", message: "Slow down.", retryAfterSec: 60 }) });
+  const r = await handleSuggestRules(post(), d);
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("retry-after"), "60");
+  assert.equal(prompts.length + saved.length, 0);
 });

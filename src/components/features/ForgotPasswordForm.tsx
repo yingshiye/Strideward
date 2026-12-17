@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { Turnstile, TURNSTILE_SITE_KEY } from "@/components/features/auth/Turnstile";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -11,16 +12,24 @@ export function ForgotPasswordForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaRound, setCaptchaRound] = useState(0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (TURNSTILE_SITE_KEY && !captcha) {
+      setError("Please wait for the security check to finish, then try again.");
+      return;
+    }
     setLoading(true);
 
     const supabase = getSupabaseBrowserClient();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/reset-password`,
+      captchaToken: captcha ?? undefined,
     });
+    setCaptchaRound((n) => n + 1);
 
     if (error) {
       setError(error.message);
@@ -53,6 +62,7 @@ export function ForgotPasswordForm() {
           autoComplete="email"
         />
       </div>
+      <Turnstile onToken={setCaptcha} resetKey={captchaRound} />
       {error && (
         <p role="alert" className="text-sm text-danger-text">{error}</p>
       )}

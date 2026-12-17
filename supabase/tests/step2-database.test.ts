@@ -44,6 +44,8 @@ function record(name: string, pass: boolean, detail?: string) {
 async function makeUser(admin: SupabaseClient, email: string, password: string) {
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) throw new Error(`createUser(${email}) failed: ${error.message}`);
+  // Accounts must be activated (invite redeemed) to touch user data; these tests are about something else.
+  await admin.from("account_activation").insert({ user_id: data.user!.id });
   const client = createClient(URL!, ANON_KEY!);
   const { error: signInError } = await client.auth.signInWithPassword({ email, password });
   if (signInError) throw new Error(`signIn(${email}) failed: ${signInError.message}`);

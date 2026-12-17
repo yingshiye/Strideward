@@ -1,5 +1,6 @@
 import { SYNC_SOURCE } from "@/lib/planner/calendar-sync";
 import { handleCalendarSync } from "@/lib/planner/server/calendar-sync-handler";
+import { isActivated } from "@/lib/invites/server";
 import { createServiceClient } from "@/lib/supabase/service";
 
 // Apple Calendar import endpoint. All logic and the threat model live in calendar-sync-handler.ts.
@@ -17,6 +18,8 @@ export async function POST(request: Request) {
         .from("planner_integrations").select("id,user_id,last_used_at")
         .eq("token_hash", tokenHash).eq("kind", "calendar_sync").is("revoked_at", null).maybeSingle();
       if (error) throw error;
+      // A token only works for an activated account.
+      if (data && !(await isActivated(createServiceClient(), data.user_id))) return null;
       return data ? { id: data.id, userId: data.user_id, lastUsedAt: data.last_used_at } : null;
     },
     touch: async (id, atIso) => {

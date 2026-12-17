@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { reserveAiBudget } from "@/lib/ai/server/budget";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { getPreferences } from "@/lib/planner/server/queries";
 import { AGENT_FEATURE, claudeAgentModel } from "@/lib/referrals/agent/prompt";
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
       const { data, error } = await supabase.auth.getUser();
       return error ? null : (data.user?.id ?? null);
     },
+    reserveBudget: (uid) => reserveAiBudget(uid, "referral_agent"),
     countRunsSince: (uid, sinceIso) => countRunsSince(supabase, uid, sinceIso),
     tokensSince: async (uid, sinceIso) => {
       const { data, error } = await supabase.from("ai_calls").select("total_tokens").eq("user_id", uid).eq("feature", AGENT_FEATURE).gte("created_at", sinceIso).limit(2000);

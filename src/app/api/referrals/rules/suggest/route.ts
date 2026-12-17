@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { reserveAiBudget } from "@/lib/ai/server/budget";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { generateRulesWithClaude, handleSuggestRules, RULES_FEATURE } from "@/lib/referrals/server/rules-handler";
 import { loadStyleRules } from "@/lib/referrals/server/rules-queries";
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
       if (error) throw error;
       return count ?? 0;
     },
+    reserveBudget: (uid) => reserveAiBudget(uid, "referral_rules"),
     loadPairs: (uid) => loadEditPairs(supabase, uid),
     loadRules: async (uid) => (await loadStyleRules(supabase, uid)).map((r) => ({ text: r.text, kind: r.kind, status: r.status })),
     generate: (prompt) =>

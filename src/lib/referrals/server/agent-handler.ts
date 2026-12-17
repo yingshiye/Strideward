@@ -10,6 +10,7 @@
 //   - One run at a time per user (the database enforces it), and rate-limited by counting agent_runs rows.
 //   - The response carries what happened (stop reason, steps, tool names and outcomes) but never prompts, tool
 //     arguments, or raw model errors. Those are never logged either.
+import { retryHeaders, type BudgetDecision } from "@/lib/ai/server/budget";
 import { z } from "zod";
 import { checkCaptureLimit, type CaptureLimits } from "@/lib/planner/capture-auth";
 import { runAgent, type Model, type RunResult, type StopReason } from "../agent/loop";
@@ -83,6 +84,8 @@ export type AgentHandlerDeps = {
   /** Keeps `work` going after the response has been sent (Next's `after`). */
   schedule: (work: () => Promise<void>) => void;
   run: (userId: string, runId: string, opts: { useStyle: boolean; useSearch: boolean; useRules: boolean }) => Promise<AgentRunView>;
+  /** Reserves this run against the AI spend limits (see lib/ai/server/budget.ts). Routes must set it. */
+  reserveBudget: (userId: string) => Promise<BudgetDecision>;
   limits?: CaptureLimits;
   tokenBudget?: number;
 };
@@ -148,6 +151,12 @@ export async function handleAgent(request: Request, deps: AgentHandlerDeps): Pro
     if (!started.ok) return json(409, { error: "already_running", message: "The assistant is already preparing drafts.", runId: started.id });
 
     const runId = started.id;
+    // Reserve only once this request owns the run, so a duplicate request (409 above) is never charged.
+    const budget = await deps.reserveBudget(userId);
+    if (!budget.ok) {
+      await deps.failRun(userId, runId, "budget").catch(() => undefined);
+      return err(budget.status, budget.code, budget.message, retryHeaders(budget));
+    }
     deps.schedule(async () => {
       try {
         const view = await deps.run(userId, runId, opts);

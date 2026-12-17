@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { reserveAiBudget } from "@/lib/ai/server/budget";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { DRAFT_RESPONSE_SCHEMA } from "@/lib/referrals/ai";
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
     },
     loadStyleExamples: (userId) => loadStyleExamples(supabase, userId),
     loadRules: (userId) => loadActiveRuleTexts(supabase, userId),
+    reserveBudget: (uid) => reserveAiBudget(uid, "referral_draft"),
     generate: tracedGenerator({
       apiKey: process.env.GEMINI_API_KEY ?? "",
       feature: "referral_draft",

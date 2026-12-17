@@ -33,6 +33,8 @@ async function makeUser(admin: SupabaseClient, email: string) {
   const password = `pw-${Math.random().toString(36).slice(2)}-Aa1!`;
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) throw new Error(`createUser failed: ${error.message}`);
+  // Accounts must be activated (invite redeemed) to touch user data; these tests are about something else.
+  await admin.from("account_activation").insert({ user_id: data.user!.id });
   const client = createClient(URL!, ANON_KEY!);
   const signIn = await client.auth.signInWithPassword({ email, password });
   if (signIn.error) throw new Error(`signIn failed: ${signIn.error.message}`);

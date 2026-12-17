@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Inbox, SlidersHorizontal, UserRound } from "lucide-react";
+import { CalendarDays, Inbox, SlidersHorizontal, Ticket, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type SettingsSection = "planner" | "calendar" | "capture" | "account";
+export type SettingsSection = "planner" | "calendar" | "capture" | "invites" | "account";
 
 export type CardStatus = {
   /** One or two short lines. Each line starts at the same left edge on every card. */
@@ -18,13 +18,14 @@ const cards: { id: SettingsSection; label: string; icon: typeof Inbox }[] = [
   { id: "planner", label: "Planner", icon: SlidersHorizontal },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "capture", label: "Capture", icon: Inbox },
+  { id: "invites", label: "Invites", icon: Ticket },
   { id: "account", label: "Account", icon: UserRound },
 ];
 
 export function SettingsCards({ status }: { status: Record<SettingsSection, CardStatus> }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Settings sections" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <nav aria-label="Settings sections" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {cards.map(({ id, label, icon: Icon }) => {
         const active = pathname === `/settings/${id}`;
         const s = status[id];

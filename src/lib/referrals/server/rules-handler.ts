@@ -6,6 +6,7 @@
 //   - Needs at least MIN_PAIRS edited messages; the model sees only redacted pairs, never names, companies or roles.
 //   - New rules are saved as 'suggested'. Nothing is applied until the user turns a rule on.
 //   - Rate-limited from the database (calls in ai_calls). Prompts, messages and raw model errors are never logged.
+import { retryHeaders, type BudgetDecision } from "@/lib/ai/server/budget";
 import { checkCaptureLimit, type CaptureLimits } from "@/lib/planner/capture-auth";
 import { generateWithToolsClaude } from "@/lib/ai/claude";
 import type { AiTrace } from "@/lib/ai/trace";
@@ -27,6 +28,8 @@ export type RulesDeps = {
   /** The arguments of the model's submit_rules call. Throws when it didn't answer usably. */
   generate: (prompt: string) => Promise<unknown>;
   saveSuggested: (userId: string, rules: ProposedRule[]) => Promise<number>;
+  /** Reserves this call against the AI spend limits (see lib/ai/server/budget.ts). Routes must set it. */
+  reserveBudget: (userId: string) => Promise<BudgetDecision>;
   limits?: CaptureLimits;
 };
 
@@ -67,6 +70,9 @@ export async function handleSuggestRules(request: Request, deps: RulesDeps): Pro
     }
     const room = MAX_RULES_PER_USER - existing.length;
     if (room <= 0) return err(422, "too_many_rules", "You have the most rules allowed. Delete one first.");
+
+    const budget = await deps.reserveBudget(userId);
+    if (!budget.ok) return err(budget.status, budget.code, budget.message, {}, retryHeaders(budget));
 
     let output: unknown;
     try {

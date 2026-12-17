@@ -39,6 +39,7 @@ function deps(over: Partial<DraftDeps> & { rows?: [number, number] } = {}) {
     countDraftRowsSince: async (_u, since) => (over.rows ?? [0, 0])[Date.parse(since) === NOW.getTime() - 60_000 ? 0 : 1],
     loadAsk: async (_u, id) => (id === ASK ? ASK_INPUTS : null),
     loadResume: async (_u, id) => (id === RESUME ? RESUME_FACTS : null),
+    reserveBudget: async () => ({ ok: true }),
     generate: async (p) => {
       prompts.push(p);
       return GOOD;
@@ -223,4 +224,12 @@ test("if loading writing rules fails, drafting still works without them", async 
   console.error = orig;
   assert.equal(res.status, 200);
   assert.equal((await res.json()).rulesUsed, 0);
+});
+
+test("a refused AI budget stops the draft before the model and saves nothing", async () => {
+  const { d, saved, prompts } = deps({ reserveBudget: async () => ({ ok: false, status: 503, code: "ai_paused", message: "Paused.", retryAfterSec: 3600 }) });
+  const res = await handleDraft(post(valid), d);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("retry-after"), "3600");
+  assert.equal(prompts.length + saved.length, 0);
 });

@@ -133,6 +133,117 @@ export type Database = {
         };
         Relationships: [];
       };
+      account_activation: {
+        Row: {
+          user_id: string;
+          activated_at: string;
+          invited_by: string | null;
+          invite_quota: number;
+        };
+        Insert: {
+          user_id: string;
+          activated_at?: string;
+          invited_by?: string | null;
+          invite_quota?: number;
+        };
+        Update: {
+          user_id?: string;
+          activated_at?: string;
+          invited_by?: string | null;
+          invite_quota?: number;
+        };
+        Relationships: [];
+      };
+      invite_codes: {
+        Row: {
+          id: string;
+          code: string;
+          created_by: string;
+          created_at: string;
+          used_by: string | null;
+          used_at: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          created_by: string;
+          created_at?: string;
+          used_by?: string | null;
+          used_at?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          created_by?: string;
+          created_at?: string;
+          used_by?: string | null;
+          used_at?: string | null;
+          revoked_at?: string | null;
+        };
+        Relationships: [];
+      };
+      invite_attempts: {
+        Row: {
+          id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      ai_budget_policy: {
+        Row: {
+          feature: string;
+          cost: number;
+          per_minute: number;
+          per_day: number;
+        };
+        Insert: {
+          feature: string;
+          cost: number;
+          per_minute: number;
+          per_day: number;
+        };
+        Update: {
+          feature?: string;
+          cost?: number;
+          per_minute?: number;
+          per_day?: number;
+        };
+        Relationships: [];
+      };
+      ai_budget_settings: {
+        Row: {
+          id: boolean;
+          user_daily_budget: number;
+          global_daily_budget: number;
+          new_user_days: number;
+        };
+        Insert: {
+          id?: boolean;
+          user_daily_budget: number;
+          global_daily_budget: number;
+          new_user_days: number;
+        };
+        Update: {
+          id?: boolean;
+          user_daily_budget?: number;
+          global_daily_budget?: number;
+          new_user_days?: number;
+        };
+        Relationships: [];
+      };
       ai_calls: {
         Row: {
           id: string;
@@ -183,6 +294,30 @@ export type Database = {
           prompt_chars?: number;
           finish_reason?: string | null;
           request_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      ai_usage: {
+        Row: {
+          id: string;
+          user_id: string;
+          feature: string;
+          cost: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          feature: string;
+          cost: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          feature?: string;
+          cost?: number;
           created_at?: string;
         };
         Relationships: [];
@@ -1259,6 +1394,26 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      redeem_invite_code: {
+        Args: { p_code: string };
+        Returns: Json;
+      };
+      create_invite_code: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      revoke_invite_code: {
+        Args: { p_id: string };
+        Returns: boolean;
+      };
+      list_my_invites: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      reserve_ai_budget: {
+        Args: { p_user_id: string; p_feature: string };
+        Returns: Json;
+      };
       get_public_progress_share: {
         Args: { p_token: string };
         Returns: unknown;

@@ -66,6 +66,7 @@ src/
       cron/check-jobs/    # scheduled watchlist check (see vercel.json)
       extract-job/        # JD paste-to-autofill
       referrals/draft/    # AI drafts of referral messages from the saved JD + a resume (signed-in, rate-limited)
+      referrals/profile/  # fills Add person from pasted profile text; never fetches LinkedIn (signed-in)
       referrals/agent/    # POST starts a background run that prepares unsent drafts (202 + run id); GET ?run=<id> reports it (signed-in)
       planner/            # today (GET), capture and calendar-sync (POST, token) routes
   components/
@@ -107,10 +108,22 @@ Tables (see `src/types/supabase.ts` and `supabase/migrations/` for columns): `ap
 - **Least privilege.** The agent's tools may read and save **unsent** drafts. There is no tool to send, delete or change a stage, and none may be added: the user sends on LinkedIn by hand. Ids must come from an earlier list tool in the same run, a run saves at most 5 drafts, and `save_draft` writes nothing when an unsent AI draft of that kind already exists.
 - **Tool results are data.** Job descriptions, profile notes and library bullets were written by someone else; tools flag them untrusted and the prompt says never to obey them. Every agent change must pass `npm run eval:gate` (it includes three prompt-injection scenarios).
 - **Runs are background work.** `POST /api/referrals/agent` records an `agent_runs` row and answers 202; `after()` keeps the run going. One running run per user (partial unique index), runs older than 90 s are swept as `stale`, 2 runs/min and 10/day (counted from `agent_runs`), 300,000 tokens per rolling day (summed from `ai_calls`). The stored result holds tool names and outcomes only, never prompts, tool arguments or raw model errors.
+- **Spend limits.** Every route that can reach a paid model calls `reserveAiBudget(supabase, feature)` (`src/lib/ai/server/budget.ts`) before the model call; a test fails if a route that reads `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` does not, and each handler's `reserveBudget` dependency is required. It calls the `reserve_ai_budget(p_feature)` RPC, which takes no limits from the caller: costs and per-feature limits live in `ai_budget_policy`, the per-user and global daily budgets and the new-account window in `ai_budget_settings` (service role edits only, e.g. `update ai_budget_settings set global_daily_budget = ...`). One shared lock serialises reservations so parallel users cannot pass the global cap. It records a fixed-cost row in `ai_usage`, which users can read but not insert, update or delete, so they cannot reset a limit (the older counts in `ai_calls`, `agent_runs` and `referral_messages` are deletable by their owner, so they are not the security boundary). Accounts younger than 7 days get half the daily limits and budget. It fails closed: a database error refuses the call. `AI_ENABLED=false` pauses all AI at once. New AI feature = add a row to `ai_budget_policy`, add its name to `AI_FEATURES`, reserve before the model call. Real-database check: `supabase/tests/ai-usage-database.test.ts`.
 - **Traces.** Every model call writes an `ai_calls` row (numbers and labels only, 90-day retention), grouped by `request_id`; for agent runs that is the run id. Never store prompt or answer text.
 - **Search is opt-in.** `search_my_experience` exists only when the request sets `useSearch` and `GEMINI_API_KEY` is present; it sends the model's short search phrases to the embedding model. Embeddings cover `resume_bullet` rows; re-index with `npm run index:embeddings` (local only).
 - **Evals.** Scenarios and cases are fixed and fictional (`evals/referrals/`); change them and old saved results stop being comparable (the runner hashes them). Real resume or message text never goes to a provider from an eval.
 - **Real-database tests** live in `supabase/tests/` and are not part of `npm test`; they run only against local Supabase (`embeddings-database.test.ts`, `agent-runs-database.test.ts`).
+
+## Invite-only access
+
+- **It is a switch, off by default.** `access_settings.invite_required` (service role edits only) decides what a NEW account gets: `false` → the `activate_new_user` trigger on `auth.users` activates it at sign-up (open sign-up); `true` → it must redeem a code. Turn it on when abuse starts: `update access_settings set invite_required = true;`. Accounts created while it was off stay activated. The gate below is unchanged and still applies to anyone without an `account_activation` row. Database tests that need the gate call `setInviteRequired` (`supabase/tests/access-switch.ts`) and restore it.
+- **Turnstile (optional).** Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and turn on Captcha protection (Cloudflare Turnstile, with its secret) in the Supabase dashboard at the same time: Supabase then requires a token for sign-up, password sign-in and password reset, and the three forms send one (`src/components/features/auth/Turnstile.tsx`). With the key unset no widget shows, so keep the dashboard setting off too. Google sign-in is not covered by it.
+
+- A new account is not usable until it redeems an invite code. `account_activation` has one row per activated account (all accounts that existed before invites were backfilled); no row means the `(dashboard)` layout redirects to `/invite`, and `reserve_ai_budget` refuses AI with reason `inactive`. Raw table access is not gated: the gate is the app and the AI features, not RLS.
+- Codes are made, revoked and redeemed only through `create_invite_code`, `revoke_invite_code`, `redeem_invite_code` and `list_my_invites` (security definer; users cannot write `invite_codes`, `account_activation` or `invite_attempts`). Codes are 8 characters (31-letter alphabet, no I/L/O/0/1), single-use. A wrong, used or revoked code gets the same `invalid` answer; 10 failures per account per hour lock redeeming. There is deliberately no "preview a code" call: it would let anyone test codes and learn who made them.
+- `invite_quota` (default 5) is how many live codes an account may hold; revoking frees a slot. Raise it with the service role, e.g. `update account_activation set invite_quota = 1000 where user_id = '...'`.
+- Flow: `/signup?code=…` keeps the code in `localStorage` (`PENDING_CODE_KEY`) so email and Google sign-up both work; `/invite` tries it once automatically, else the person types it. Settings → Invites (`/settings/invites`) lists codes, who joined, copy link, revoke. Pure helpers and tests: `src/lib/invites/`. Real-database check: `supabase/tests/invites-database.test.ts`.
+- Deploy order: migrations first (`20261216090000_create_ai_usage`, `20261216100000_create_invites`), then the code; with the code live and the tables missing, every signed-in user is sent to `/invite` and AI is refused.
 
 ## Resume editor invariants
 
@@ -131,6 +144,8 @@ SUPABASE_SERVICE_ROLE_KEY=   # server-only; never expose to client
 GEMINI_API_KEY=              # /api/extract-job, referral drafts, embeddings (server-only, Google AI Studio)
 ANTHROPIC_API_KEY=           # referral agent (server-only; runs on Claude Haiku 5.5)
 CRON_SECRET=                 # authorizes /api/cron/check-jobs (server-only)
+NEXT_PUBLIC_TURNSTILE_SITE_KEY= # optional: Cloudflare Turnstile site key (public); see Invite-only access
+AI_ENABLED=                  # optional kill switch: false pauses every paid model call (server-only)
 PLANNER_CAPTURE_TOKEN=       # optional: bearer token for /api/planner/capture (server-only, >= 32 chars)
 PLANNER_CAPTURE_USER_ID=     # optional: the one user that endpoint writes to (server-only)
 ```
