@@ -13,7 +13,6 @@ import type { StyleExample } from "@/lib/referrals/style";
 import { cn } from "@/lib/utils";
 import { errorText } from "./messages";
 
-const RESUME_KEY = "strideward.referrals.resumeId";
 const MAX_JD_CHARS = 20_000;
 const STYLE_KEY = "strideward.referrals.useStyle";
 const RULES_KEY = "strideward.referrals.useRules";
@@ -28,6 +27,8 @@ export function AiDraftPanel({
   roleName,
   hasJd: initialHasJd,
   resumes,
+  resumeId,
+  onResumeChange,
   premium,
   onDrafted,
 }: {
@@ -36,16 +37,13 @@ export function AiDraftPanel({
   roleName: string;
   hasJd: boolean;
   resumes: { id: string; name: string }[];
+  resumeId: string;
+  onResumeChange: (id: string) => void;
   premium: boolean;
   onDrafted: (result: DraftSuccess) => void;
 }) {
   const [hasJd, setHasJd] = useState(initialHasJd);
   const [jd, setJd] = useState("");
-  // The dialog renders in a portal after mount, so localStorage is available here.
-  const [resumeId, setResumeId] = useState(() => {
-    const saved = typeof window !== "undefined" ? window.localStorage.getItem(RESUME_KEY) : null;
-    return resumes.find((r) => r.id === saved)?.id ?? resumes[0]?.id ?? "";
-  });
   const [busy, setBusy] = useState<"jd" | "draft" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // null while loading; the redacted copies of your sent messages that style matching would send.
@@ -104,7 +102,6 @@ export function AiDraftPanel({
     if (!resumeId) return;
     setError(null);
     setBusy("draft");
-    window.localStorage.setItem(RESUME_KEY, resumeId);
     try {
       const res = await fetch("/api/referrals/draft", {
         method: "POST",
@@ -171,7 +168,7 @@ export function AiDraftPanel({
           <Sparkles className="size-3.5" aria-hidden="true" />
           Draft from the JD and
         </label>
-        <Select value={resumeId} onValueChange={setResumeId}>
+        <Select value={resumeId} onValueChange={onResumeChange}>
           <SelectTrigger
             id="ref-resume"
             size="sm"

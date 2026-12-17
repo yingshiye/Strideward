@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Bell, Check, CircleCheck, CircleDashed, Copy, ExternalLink, Pencil, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,7 @@ import { checkMessage } from "@/lib/referrals/checks";
 import { recordAskEvent } from "@/lib/referrals/server/actions";
 import type { DraftWarning } from "@/lib/referrals/ai";
 import type { DraftSuccess } from "@/lib/referrals/server/draft-handler";
-import type { AiDrafts, ReferralRow } from "@/lib/referrals/server/queries";
+import type { AiDrafts, ReferralResume, ReferralRow } from "@/lib/referrals/server/queries";
 import { transition } from "@/lib/referrals/stages";
 import { asSentence, BUILT_IN_TEMPLATES, firstNameOf, renderTemplate } from "@/lib/referrals/templates";
 import { RELATIONSHIP_LABEL, type Channel, type MessageKind } from "@/lib/referrals/types";
@@ -21,6 +21,7 @@ import { AiDraftPanel } from "./AiDraftPanel";
 import { errorText } from "./messages";
 
 const PREMIUM_KEY = "strideward.referrals.premium";
+const RESUME_KEY = "strideward.referrals.resumeId";
 
 const CHANNEL_LABEL: Record<Channel, string> = {
   connection_note: "Connection note",
@@ -65,7 +66,7 @@ export function ComposerDialog({
   initialKind: MessageKind;
   /** AI drafts saved earlier for this ask. */
   savedDrafts: AiDrafts | undefined;
-  resumes: { id: string; name: string }[];
+  resumes: ReferralResume[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -87,18 +88,28 @@ export function ComposerDialog({
     }
   }
 
+  // The resume you draft from also supplies your name and school to templates.
+  const [resumeId, setResumeId] = useState(() => {
+    const saved = typeof window !== "undefined" ? window.localStorage.getItem(RESUME_KEY) : null;
+    return resumes.find((r) => r.id === saved)?.id ?? resumes[0]?.id ?? "";
+  });
+  const resume = resumes.find((r) => r.id === resumeId);
+
   const templates = BUILT_IN_TEMPLATES.filter((t) => t.kind === kind);
-  const vars = useMemo(
-    () => ({
+  const varsFor = useCallback(
+    (me: ReferralResume | undefined) => ({
       first_name: firstNameOf(row.contact.full_name),
       company: row.role.company,
       role: row.role.role,
       job_id: row.role.job_ref,
       job_url: row.role.job_url,
       hook: asSentence(row.contact.hook),
+      school: me?.school,
+      my_name: me?.fullName ? firstNameOf(me.fullName) : null,
     }),
     [row],
   );
+  const vars = useMemo(() => varsFor(resume), [varsFor, resume]);
 
   const firstTemplate = (k: MessageKind) => BUILT_IN_TEMPLATES.find((x) => x.kind === k);
   const [drafts, setDrafts] = useState<AiDrafts>(() => savedDrafts ?? {});
@@ -149,6 +160,14 @@ export function ComposerDialog({
     setTemplateId(id);
     setText(renderTemplate(t.body, vars).text);
     setSource("template");
+  }
+
+  function pickResume(id: string) {
+    setResumeId(id);
+    window.localStorage.setItem(RESUME_KEY, id);
+    // Refill an untouched template; never overwrite your edits.
+    const t = BUILT_IN_TEMPLATES.find((x) => x.id === templateId);
+    if (t && source === "template") setText(renderTemplate(t.body, varsFor(resumes.find((r) => r.id === id))).text);
   }
 
   function togglePremium() {
@@ -253,6 +272,8 @@ export function ComposerDialog({
             roleName={row.role.role}
             hasJd={row.role.has_jd}
             resumes={resumes}
+            resumeId={resumeId}
+            onResumeChange={pickResume}
             premium={premium}
             onDrafted={onDrafted}
           />

@@ -8,6 +8,17 @@ export type ResumeFacts = { name: string | null; school: string | null; facts: R
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 const join = (parts: (string | null | undefined)[], sep: string) => parts.map(clean).filter(Boolean).join(sep);
 
+/** The organization of the first education entry, in resume order: the {{school}} templates use. */
+export function resumeSchool(draft: Pick<ResumeDraft, "sections" | "entries">): string | null {
+  const education = draft.sections.filter((s) => s.layout_kind === "education").sort((a, b) => a.sort_order - b.sort_order);
+  for (const s of education) {
+    const entries = draft.entries.filter((e) => e.section_id === s.id).sort((a, b) => a.sort_order - b.sort_order);
+    const school = entries.map((e) => clean(e.organization)).find(Boolean);
+    if (school) return school;
+  }
+  return null;
+}
+
 export function resumeFacts(draft: Pick<ResumeDraft, "header" | "sections" | "entries" | "bullets">): ResumeFacts {
   const sectionById = new Map(draft.sections.map((s) => [s.id, s]));
   const sectionOrder = new Map(draft.sections.map((s) => [s.id, s.sort_order]));
@@ -22,12 +33,10 @@ export function resumeFacts(draft: Pick<ResumeDraft, "header" | "sections" | "en
   }
 
   const texts: string[] = [];
-  let school: string | null = null;
   for (const e of entries) {
     const kind = sectionById.get(e.section_id)?.layout_kind;
     if (kind === "education") {
       const ed = e.education_data;
-      if (!school && clean(e.organization)) school = clean(e.organization);
       const line = join([join([ed?.degree, ed?.field_of_study], " in "), e.organization, e.end_date ? `ending ${e.end_date.slice(0, 7)}` : null], ", ");
       if (line) texts.push(`Education: ${line}`);
       if (ed?.coursework?.length) texts.push(`Coursework: ${ed.coursework.map(clean).filter(Boolean).join(", ")}`);
@@ -45,7 +54,7 @@ export function resumeFacts(draft: Pick<ResumeDraft, "header" | "sections" | "en
 
   return {
     name: clean(draft.header?.full_name) || null,
-    school,
+    school: resumeSchool(draft),
     facts: capFacts(texts.map((text, i) => ({ id: `f${i + 1}`, text }))),
   };
 }

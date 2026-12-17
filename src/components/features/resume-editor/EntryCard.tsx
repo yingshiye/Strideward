@@ -10,7 +10,7 @@ import { SortableList } from "./dnd/SortableList";
 import { BulletList } from "./BulletList";
 import { EducationExtraLines } from "./EducationExtras";
 import { isProjectSection } from "./PrintDocument";
-import { MonthPicker } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatDateRange, formatMonth } from "@/lib/resume/dates";
 import type { ResumeEntry, ResumeSection, EducationData, SkillsData } from "@/lib/resume/types";
@@ -69,7 +69,7 @@ function DateRangeEditor({ entry, onUpdate, dateFormat, italic }: { entry: Resum
   const entryLabel = entry.title || entry.organization || "Untitled entry";
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap text-right" style={italic ? { fontStyle: "italic" } : undefined}>
-      <MonthPicker
+      <DatePicker
         aria-label={`${entryLabel} start month`}
         value={entry.start_date}
         displayValue={formatMonth(entry.start_date, dateFormat)}
@@ -80,7 +80,7 @@ function DateRangeEditor({ entry, onUpdate, dateFormat, italic }: { entry: Resum
       />
       {entry.start_date && <span className="print:hidden">–</span>}
       {entry.start_date && (
-      <MonthPicker
+      <DatePicker
         aria-label={`${entryLabel} end month (blank for Present)`}
         value={entry.end_date}
         displayValue={entry.end_date ? formatMonth(entry.end_date, dateFormat) : entry.start_date ? "Present" : ""}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resumeFacts } from "./facts";
+import { resumeFacts, resumeSchool } from "./facts";
 import type { ResumeDraft } from "../resume/draft";
 
 type D = Pick<ResumeDraft, "header" | "sections" | "entries" | "bullets">;
@@ -72,4 +72,9 @@ test("facts are capped to the prompt budget", () => {
   };
   const total = resumeFacts(many).facts.reduce((n, f) => n + f.text.length, 0);
   assert.ok(total <= 6000);
+});
+
+test("the school is the first education organization, or nothing", () => {
+  assert.equal(resumeSchool(draft), "State U");
+  assert.equal(resumeSchool({ sections: draft.sections, entries: [] }), null);
 });
