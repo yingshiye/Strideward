@@ -1,6 +1,7 @@
 // Read side of the Referrals page. Plain joins in code (the generated types carry no relationships).
 import type { ApplicationStatus, Tables } from "@/types/supabase";
 import type { Supabase } from "@/lib/planner/server/context";
+import { resumeSchool } from "../facts";
 import { dueToday, funnel, type Funnel } from "../stats";
 
 export type ReferralRoleOption = Pick<Tables<"applications">, "id" | "company" | "role" | "status" | "job_ref" | "job_url"> & {
@@ -9,6 +10,14 @@ export type ReferralRoleOption = Pick<Tables<"applications">, "id" | "company" |
 };
 
 export type AiDrafts = Partial<Record<Tables<"referral_messages">["kind"], string>>;
+
+export type ReferralResume = {
+  id: string;
+  name: string;
+  /** Your name and school as this resume states them, for {{my_name}} and {{school}}. */
+  fullName: string | null;
+  school: string | null;
+};
 
 export type ReferralRow = {
   ask: Tables<"referral_asks">;
@@ -30,7 +39,7 @@ export type ReferralsData = {
   /** The latest unsent AI draft of each kind, per ask. */
   aiDrafts: Record<string, AiDrafts>;
   /** Resumes you can draft from (not archived), most recently edited first. */
-  resumes: { id: string; name: string }[];
+  resumes: ReferralResume[];
 };
 
 const ROLE_ORDER: Record<ApplicationStatus, number> = { wishlist: 0, applied: 1, oa: 2, interview: 3, offer: 4, rejected: 5 };
@@ -62,6 +71,21 @@ export async function loadReferrals(supabase: Supabase, userId: string, now: Dat
     supabase.from("resumes").select("id,name").eq("user_id", userId).is("archived_at", null).order("updated_at", { ascending: false }),
   ]);
   for (const r of [contacts, asks, roles, sent, drafts, resumes]) if (r.error) throw r.error;
+
+  const resumeIds = (resumes.data ?? []).map((r) => r.id);
+  const [headers, sections] = await Promise.all([
+    supabase.from("resume_headers").select("resume_id,full_name").eq("user_id", userId).in("resume_id", resumeIds),
+    supabase.from("resume_sections").select("*").eq("user_id", userId).eq("layout_kind", "education").in("resume_id", resumeIds),
+  ]);
+  if (headers.error) throw headers.error;
+  if (sections.error) throw sections.error;
+  const education = await supabase
+    .from("resume_entries")
+    .select("*")
+    .eq("user_id", userId)
+    .in("section_id", sections.data.map((s) => s.id));
+  if (education.error) throw education.error;
+  const nameByResume = new Map(headers.data.map((h) => [h.resume_id, h.full_name?.trim() || null]));
 
   const aiDrafts: Record<string, AiDrafts> = {};
   for (const m of drafts.data ?? []) {
@@ -98,6 +122,10 @@ export async function loadReferrals(supabase: Supabase, userId: string, now: Dat
     overdueAskIds: due.filter((d) => d.overdue).map((d) => d.id),
     timeZone,
     aiDrafts,
-    resumes: resumes.data ?? [],
+    resumes: (resumes.data ?? []).map((r) => ({
+      ...r,
+      fullName: nameByResume.get(r.id) ?? null,
+      school: resumeSchool({ sections: sections.data.filter((s) => s.resume_id === r.id), entries: education.data }),
+    })),
   };
 }

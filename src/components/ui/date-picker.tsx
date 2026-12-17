@@ -36,6 +36,13 @@ function parseMonth(value: string | null) {
   return { year: Number(match[1]), month: Number(match[2]) - 1 };
 }
 
+/** Build YYYY-MM-DD for a picked month, keeping the existing day (clamped) so editing the month never discards a day set elsewhere. */
+function monthValue(year: number, month: number, existing: string | null) {
+  const day = parseDate(existing)?.day ?? 1;
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  return `${year}-${pad(month + 1)}-${pad(Math.min(day, lastDay))}`;
+}
+
 function dateLabel(value: string | null) {
   const parsed = parseDate(value);
   if (!parsed) return "";
@@ -96,7 +103,7 @@ function PickerPanel({ children, className }: { children: React.ReactNode; class
   );
 }
 
-export function DatePicker({ id, value, onChange, disabled, className, placeholder = "Select date", "aria-label": ariaLabel }: PickerProps) {
+export function DatePicker({ id, value, onChange, disabled, className, placeholder = "Select date", displayValue, inline = false, "aria-label": ariaLabel }: PickerProps & { displayValue?: string; inline?: boolean }) {
   const selected = parseDate(value);
   const today = new Date();
   const [open, setOpen] = useState(false);
@@ -123,7 +130,7 @@ export function DatePicker({ id, value, onChange, disabled, className, placehold
   return (
     <Popover.Root open={open} onOpenChange={changeOpen}>
       <Popover.Trigger asChild>
-        <PickerTrigger id={id} label={dateLabel(value)} placeholder={placeholder} disabled={disabled} className={className} ariaLabel={ariaLabel} />
+        <PickerTrigger id={id} label={displayValue ?? dateLabel(value)} placeholder={placeholder} disabled={disabled} className={className} ariaLabel={ariaLabel} inline={inline} />
       </Popover.Trigger>
       <PickerPanel className="w-[19rem]">
         <div className="mb-3 flex items-center justify-between">
@@ -215,7 +222,7 @@ export function MonthPicker({
               type="button"
               aria-pressed={selected?.year === year && selected.month === monthIndex}
               onClick={() => {
-                onChange(`${year}-${pad(monthIndex + 1)}-01`);
+                onChange(monthValue(year, monthIndex, value));
                 setOpen(false);
               }}
               className={cn(
@@ -229,7 +236,7 @@ export function MonthPicker({
           <button type="button" className="rounded px-1.5 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => { onChange(""); setOpen(false); }}>Clear</button>
           <button type="button" className="rounded px-1.5 py-1 font-medium text-primary hover:bg-muted" onClick={() => {
             const now = new Date();
-            onChange(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`);
+            onChange(monthValue(now.getFullYear(), now.getMonth(), value));
             setOpen(false);
           }}>This month</button>
         </div>
