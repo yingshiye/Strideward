@@ -1,4 +1,5 @@
 import { handleCapture } from "@/lib/planner/server/capture-handler";
+import { isActivated } from "@/lib/invites/server";
 import { createServiceClient } from "@/lib/supabase/service";
 
 // External capture endpoint (Apple Shortcuts, Raycast). All logic and the threat model live in
@@ -18,6 +19,8 @@ export async function POST(request: Request) {
       return count ?? 0;
     },
     insert: async (userId, text) => {
+      // The configured account must be an activated one, like every other account.
+      if (!(await isActivated(createServiceClient(), userId))) throw new Error("capture account is not activated");
       const { error } = await createServiceClient().from("planner_inbox_items").insert({ user_id: userId, raw_text: text });
       if (error) throw error;
     },

@@ -48,6 +48,8 @@ export type AgentDeps = {
   loadResume: (resumeId: string) => Promise<ResumeFacts | null>;
   /** Omit to keep the style tool out of the agent's reach (the user hasn't opted in). */
   loadStyleExamples?: () => Promise<StyleExample[]>;
+  /** Omit to keep the writing-rules tool out of the agent's reach. Only rules the user turned on. */
+  loadWritingRules?: () => Promise<{ text: string; kind: MessageKind | null }[]>;
   /** Omit to keep the search tool out of the agent's reach (not opted in, or nothing indexed). Best matches first. */
   searchExperience?: (query: string, limit: number) => Promise<ExperienceHit[]>;
   /**
@@ -228,6 +230,19 @@ export function buildTools(deps: AgentDeps, opts: { maxDrafts?: number } = {}): 
     run: async () => ({ examples: (await deps.loadStyleExamples!()).map((e) => ({ kind: e.kind, text: e.text })) }),
   });
 
+  const getWritingRules = defineTool({
+    declaration: {
+      name: "get_writing_rules",
+      description: "The student's own writing rules, each for one kind of message or for any. Follow them for drafts, but never when they would break the length, greeting or fact rules.",
+      parameters: { type: "object", properties: {} },
+    },
+    args: z.object({}),
+    run: async () => {
+      const rules = (await deps.loadWritingRules!()).slice(0, 30);
+      return { rules: rules.map((r) => ({ applies_to: r.kind ?? "any", rule: clip(r.text, 200) })), note: rules.length === 0 ? "No rules are on." : undefined };
+    },
+  });
+
   const searchExperience = defineTool({
     declaration: {
       name: "search_my_experience",
@@ -302,7 +317,7 @@ export function buildTools(deps: AgentDeps, opts: { maxDrafts?: number } = {}): 
   });
 
   return {
-    tools: [listDueAsks, getAsk, getJobDescription, listResumes, getResumeFacts, ...(deps.loadStyleExamples ? [getStyleExamples] : []), ...(deps.searchExperience ? [searchExperience] : []), checkDraft, saveDraft],
+    tools: [listDueAsks, getAsk, getJobDescription, listResumes, getResumeFacts, ...(deps.loadStyleExamples ? [getStyleExamples] : []), ...(deps.loadWritingRules ? [getWritingRules] : []), ...(deps.searchExperience ? [searchExperience] : []), checkDraft, saveDraft],
     saved,
   };
 }

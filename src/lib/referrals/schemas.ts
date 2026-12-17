@@ -97,3 +97,11 @@ export const saveJobDescriptionInputSchema = z.object({
   applicationId: z.uuid(),
   jobDescription: z.string().trim().min(1, "Paste the job description").max(20_000, "Keep it under 20,000 characters"),
 });
+
+// ─── writing rules ───────────────────────────────────────────────────────────
+const ruleText = z.string().trim().min(8).max(160);
+const ruleKind = z.enum(["connection_note", "ask", "follow_up", "thank_you"]).nullable();
+export const setRuleStatusInputSchema = z.object({ ruleId: z.uuid(), status: z.enum(["suggested", "on", "off"]) });
+export const updateRuleInputSchema = z.object({ ruleId: z.uuid(), text: ruleText, kind: ruleKind });
+export const deleteRuleInputSchema = z.object({ ruleId: z.uuid() });
+export const addRuleInputSchema = z.object({ text: ruleText, kind: ruleKind });

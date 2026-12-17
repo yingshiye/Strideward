@@ -10,10 +10,12 @@
 //   - Rate-limited from the database (AI draft rows in the last minute and day).
 //   - Errors return a short code and a plain message; prompts, resumes, and raw model errors are never logged.
 import { z } from "zod";
+import { retryHeaders, type BudgetDecision } from "@/lib/ai/server/budget";
 import { checkCaptureLimit, type CaptureLimits } from "@/lib/planner/capture-auth";
 import { buildDraftPrompt, validateDrafts, type DraftInput, type DraftWarning, type Drafts } from "../ai";
 import type { ResumeFacts } from "../facts";
 import type { StyleExample } from "../style";
+import type { MessageKind } from "../types";
 
 export const MAX_DRAFT_BODY_BYTES = 4 * 1024;
 /** Each generation saves one row per message kind. */
@@ -26,6 +28,8 @@ export const draftRequestSchema = z.object({
   premium: z.boolean().default(false),
   /** Copy the voice of messages you sent. Off unless asked: it sends those messages to the model. */
   useStyle: z.boolean().default(false),
+  /** Apply the writing rules you turned on. Off unless asked: it sends those rule sentences to the model. */
+  useRules: z.boolean().default(false),
 });
 
 export type DraftInputs = {
@@ -46,7 +50,11 @@ export type DraftDeps = {
   loadResume: (userId: string, resumeId: string) => Promise<ResumeFacts | null>;
   /** Redacted examples of your own sent messages. A failure here only means drafting without them. */
   loadStyleExamples?: (userId: string) => Promise<StyleExample[]>;
+  /** The writing rules you turned on. A failure here only means drafting without them. */
+  loadRules?: (userId: string) => Promise<{ text: string; kind: MessageKind | null }[]>;
   generate: (prompt: string) => Promise<unknown>;
+  /** Reserves this call against the AI spend limits (see lib/ai/server/budget.ts). Routes must set it. */
+  reserveBudget: (userId: string) => Promise<BudgetDecision>;
   saveDrafts: (userId: string, askId: string, drafts: Drafts) => Promise<void>;
   limits?: CaptureLimits;
 };
@@ -57,6 +65,8 @@ export type DraftSuccess = {
   warnings: DraftWarning[];
   /** How many of your past messages shaped the voice. 0 when off or none qualified. */
   styledBy: number;
+  /** How many of your writing rules were applied. 0 when off or none are on. */
+  rulesUsed: number;
 };
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -65,6 +75,24 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
     headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers },
   });
 const err = (status: number, error: string, message: string, headers?: Record<string, string>) => json(status, { error, message }, headers);
+
+// The reservation charges a fixed cost, so what goes into the prompt must be bounded too: these fields are free text
+// the user controls and the prompt repeats some of them several times.
+const FIELD_MAX = 200;
+const HOOK_MAX = 500;
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
+export function clampRole(r: DraftInput["role"]): DraftInput["role"] {
+  return { company: cut(r.company, FIELD_MAX), role: cut(r.role, FIELD_MAX), jobRef: r.jobRef === null ? null : cut(r.jobRef, FIELD_MAX) };
+}
+export function clampPerson(p: DraftInput["person"]): DraftInput["person"] {
+  return {
+    ...p,
+    fullName: cut(p.fullName, FIELD_MAX),
+    title: p.title === null ? null : cut(p.title, FIELD_MAX),
+    company: p.company === null ? null : cut(p.company, FIELD_MAX),
+    hook: p.hook === null ? null : cut(p.hook, HOOK_MAX),
+  };
+}
 
 export async function handleDraft(request: Request, deps: DraftDeps): Promise<Response> {
   const userId = await deps.getUserId();
@@ -89,7 +117,7 @@ export async function handleDraft(request: Request, deps: DraftDeps): Promise<Re
   }
   const parsed = draftRequestSchema.safeParse(body);
   if (!parsed.success) return err(400, "invalid_input", "Pick a person and a resume.");
-  const { askId, resumeId, premium, useStyle } = parsed.data;
+  const { askId, resumeId, premium, useStyle, useRules } = parsed.data;
 
   const limits = deps.limits ?? DRAFT_LIMITS;
   const now = deps.now();
@@ -123,15 +151,28 @@ export async function handleDraft(request: Request, deps: DraftDeps): Promise<Re
       }
     }
 
+    let rules: { text: string; kind: MessageKind | null }[] = [];
+    if (useRules && deps.loadRules) {
+      try {
+        rules = await deps.loadRules(userId);
+      } catch (e) {
+        console.error("referrals draft: writing rules failed:", e instanceof Error ? e.name : "unknown error");
+      }
+    }
+
     const input: DraftInput = {
       jd: ask.jd,
-      role: ask.role,
-      person: ask.person,
+      role: clampRole(ask.role),
+      person: clampPerson(ask.person),
       me: { name: resume.name, school: resume.school },
       facts: resume.facts,
       premium,
       examples,
+      rules,
     };
+
+    const budget = await deps.reserveBudget(userId);
+    if (!budget.ok) return err(budget.status, budget.code, budget.message, retryHeaders(budget));
 
     let output: unknown;
     try {
@@ -150,6 +191,7 @@ export async function handleDraft(request: Request, deps: DraftDeps): Promise<Re
       basedOn: checked.usedFactIds.map((id) => ({ id, text: factById.get(id) ?? "" })),
       warnings: checked.warnings,
       styledBy: examples.length,
+      rulesUsed: rules.length,
     };
     return json(200, result);
   } catch (e) {

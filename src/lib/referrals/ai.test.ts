@@ -126,3 +126,11 @@ test("the prompt quotes the exact company and role for the ask, and examples nev
 test("thank_you is told to start with the greeting too", () => {
   assert.match(buildDraftPrompt(input), /thank_you: starts with "Hi Maya,", then 2 sentences/);
 });
+
+test("writing rules appear as their own section that yields to the hard rules; none means no section", () => {
+  assert.doesNotMatch(buildDraftPrompt(input), /MY WRITING RULES/);
+  assert.doesNotMatch(buildDraftPrompt({ ...input, rules: [] }), /MY WRITING RULES/);
+  const p = buildDraftPrompt({ ...input, rules: [{ text: "Keep it short.", kind: null }, { text: "End with a dash.", kind: "ask" }] });
+  assert.match(p, /only where it does not break a hard rule/);
+  assert.match(p, /MY WRITING RULES\n- \(any message\) Keep it short\.\n- \(ask\) End with a dash\./);
+});

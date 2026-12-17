@@ -13,7 +13,7 @@ const VIEW: AgentRunView = { reason: "done", summary: "ok", drafts: [], steps: [
 
 // An in-memory run store plus a `schedule` that keeps the background work so a test can wait for it.
 function deps(over: Partial<AgentHandlerDeps> & { runs?: [number, number]; running?: boolean } = {}) {
-  const ran: { userId: string; runId: string; useStyle: boolean; useSearch: boolean }[] = [];
+  const ran: { userId: string; runId: string; useStyle: boolean; useSearch: boolean; useRules: boolean }[] = [];
   const store = new Map<string, RunState>();
   const pending: Promise<void>[] = [];
   const d: AgentHandlerDeps = {
@@ -22,6 +22,7 @@ function deps(over: Partial<AgentHandlerDeps> & { runs?: [number, number]; runni
     now: () => NOW,
     countRunsSince: async (_u, since) => (over.runs ?? [0, 0])[Date.parse(since) === NOW.getTime() - 60_000 ? 0 : 1],
     tokensSince: async () => 0,
+    reserveBudget: async () => ({ ok: true }),
     startRun: async () => {
       if (over.running) return { ok: false, id: RUN };
       store.set(RUN, { id: RUN, status: "running", result: null, errorCode: null });
@@ -71,7 +72,7 @@ test("a POST answers 202 with the run id at once; the run finishes in the backgr
   assert.deepEqual(await r.json(), { runId: RUN, status: "running" });
   assert.equal(store.get(RUN)?.status, "running");
   await settle();
-  assert.deepEqual(ran, [{ userId: USER, runId: RUN, useStyle: false, useSearch: false }]);
+  assert.deepEqual(ran, [{ userId: USER, runId: RUN, useStyle: false, useSearch: false, useRules: false }]);
   assert.equal(store.get(RUN)?.status, "done");
 });
 
@@ -86,10 +87,12 @@ test("while a run is already running, a second start is a 409 with the existing 
 
 test("useStyle and useSearch pass through only when true; bad bodies are refused", async () => {
   const on = deps();
-  await handleAgent(post({ useStyle: true, useSearch: true }), on.d);
+  await handleAgent(post({ useStyle: true, useSearch: true, useRules: true }), on.d);
   await on.settle();
   assert.equal(on.ran[0].useStyle, true);
   assert.equal(on.ran[0].useSearch, true);
+  assert.equal(on.ran[0].useRules, true);
+  assert.equal((await handleAgent(post({ useRules: "yes" }), deps().d)).status, 400);
   assert.equal((await handleAgent(post({ useStyle: "yes" }), deps().d)).status, 400);
   assert.equal((await handleAgent(post({ useSearch: "yes" }), deps().d)).status, 400);
   assert.equal((await handleAgent(post("{nope"), deps().d)).status, 400);
@@ -205,4 +208,20 @@ test("the run view lists tool names and outcomes, never arguments, and shows sav
   assert.ok(!JSON.stringify(view).includes("ask_id"));
   assert.deepEqual(view.drafts, []);
   assert.deepEqual(saves, []);
+});
+
+test("a refused AI budget stops the run before it starts", async () => {
+  const { d, ran, store } = deps({ reserveBudget: async () => ({ ok: false, status: 429, code: "budget_exceeded", message: "Used up.", retryAfterSec: 3600 }) });
+  const res = await handleAgent(post(), d);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get("retry-after"), "3600");
+  assert.equal(ran.length, 0);
+  assert.equal([...store.values()].every((r) => r.status === "failed" && r.errorCode === "budget"), true);
+});
+
+test("a duplicate request while a run is going is not charged", async () => {
+  let reserved = 0;
+  const { d } = deps({ running: true, reserveBudget: async () => ((reserved += 1), { ok: true }) });
+  assert.equal((await handleAgent(post(), d)).status, 409);
+  assert.equal(reserved, 0);
 });

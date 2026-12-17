@@ -20,7 +20,8 @@ export type SyncDeps = {
   findIntegration: (tokenHash: string) => Promise<{ id: string; userId: string; lastUsedAt: string | null } | null>;
   /** Replace imported events inside the window. Returns how many rows were written and deleted. */
   apply: (userId: string, rows: SyncRow[], window: { start: string; end: string }) => Promise<{ upserted: number; deleted: number }>;
-  touch: (integrationId: string, atIso: string) => Promise<void>;
+  /** Atomically claims the sync slot: true only if the token is still active, the account still activated and the last sync was at least `minGapMs` ago. */
+  claim: (integrationId: string, userId: string, atIso: string, minGapMs: number) => Promise<boolean>;
   now: () => Date;
 };
 
@@ -73,8 +74,11 @@ export async function handleCalendarSync(request: Request, deps: SyncDeps): Prom
   }
 
   try {
-    // Claim the slot first so two quick requests cannot both pass the gap check for long.
-    await deps.touch(integration.id, now.toISOString());
+    // Claim the slot atomically (re-checking the token and the account), so two quick requests cannot both pass
+    // and a token revoked while the body was being read cannot write.
+    if (!(await deps.claim(integration.id, integration.userId, now.toISOString(), MIN_SYNC_GAP_MS))) {
+      return json(429, { error: "rate_limited" }, { "Retry-After": "5" });
+    }
     const { rows, skipped } = buildRows(parsed.data);
     const result = await deps.apply(
       integration.userId, rows,

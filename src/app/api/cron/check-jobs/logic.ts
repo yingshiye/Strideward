@@ -2,8 +2,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../../../types/supabase";
 import { normalizeUrl } from "../../../../lib/url";
+import { safeFetchText, UnsafeUrlError, type SafeFetchResult } from "../../../../lib/net/safe-fetch";
 
 type Supa = SupabaseClient<Database>;
+
+/** How a page is fetched. Replaceable so tests never touch the network. */
+export type PageFetcher = (url: string) => Promise<SafeFetchResult>;
 
 const MAX_CONCURRENCY = 5;
 const MIN_RECHECK_MS = 20 * 60 * 60 * 1000;
@@ -28,7 +32,7 @@ async function hashContent(text: string): Promise<string> {
     .join("");
 }
 
-async function checkUrl(rawUrl: string, supabase: Supa): Promise<{ ok: boolean }> {
+async function checkUrl(rawUrl: string, supabase: Supa, fetchPage: PageFetcher): Promise<{ ok: boolean }> {
   let url: string;
   try {
     url = normalizeUrl(rawUrl);
@@ -57,14 +61,16 @@ async function checkUrl(rawUrl: string, supabase: Supa): Promise<{ ok: boolean }
 
   let text: string;
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!response.ok) {
+    const response = await fetchPage(url);
+    if (response.status < 200 || response.status >= 300) {
       console.error(`check-jobs: ${url} returned ${response.status}`);
       return { ok: true };
     }
-    text = await response.text();
+    text = response.text;
   } catch (err) {
-    console.error(`check-jobs: failed to fetch ${url}`, err);
+    // A URL the server must not request (private address, odd port, too many redirects) is skipped, not retried.
+    if (err instanceof UnsafeUrlError) console.error(`check-jobs: refused ${url}: ${err.message}`);
+    else console.error(`check-jobs: failed to fetch ${url}`, err);
     return { ok: true };
   }
 
@@ -99,25 +105,49 @@ async function checkUrl(rawUrl: string, supabase: Supa): Promise<{ ok: boolean }
   return { ok: true };
 }
 
+const PAGE = 1000;
+
+/** Reads every row of a query in stable pages, so no table is silently cut off at the API's row limit. */
+async function readAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<{ rows: T[]; error: unknown }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) return { rows: [], error };
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE) return { rows, error: null };
+  }
+}
+
 export type CheckJobsResult = { status: number; body: Record<string, unknown> };
 
-export async function runCheckJobs(supabase: Supa): Promise<CheckJobsResult> {
-  const { data: rows, error: rowsError } = await supabase
-    .from("user_watchlist")
-    .select("url");
+export async function runCheckJobs(supabase: Supa, fetchPage: PageFetcher = (u) => safeFetchText(u)): Promise<CheckJobsResult> {
+  const { rows, error: rowsError } = await readAll<{ url: string; user_id: string }>((from, to) =>
+    supabase.from("user_watchlist").select("url,user_id").order("id").range(from, to),
+  );
 
   if (rowsError) {
     console.error("check-jobs: failed to list watchlist urls", rowsError);
     return { status: 500, body: { ok: false, error: "Internal server error" } };
   }
 
-  const urls = Array.from(new Set((rows ?? []).map((r) => r.url)));
+  if (rows.length === 0) return { status: 200, body: { ok: true, checked: 0 } };
+
+  // Only accounts that have redeemed an invite get their pages checked.
+  const { rows: active, error: activeError } = await readAll<{ user_id: string }>((from, to) =>
+    supabase.from("account_activation").select("user_id").order("user_id").range(from, to),
+  );
+  if (activeError) {
+    console.error("check-jobs: failed to list activated accounts", activeError);
+    return { status: 500, body: { ok: false, error: "Internal server error" } };
+  }
+  const activated = new Set(active.map((a) => a.user_id));
+  const urls = Array.from(new Set(rows.filter((r) => activated.has(r.user_id)).map((r) => r.url)));
 
   let checked = 0;
   let failed = 0;
   for (let i = 0; i < urls.length; i += MAX_CONCURRENCY) {
     const batch = urls.slice(i, i + MAX_CONCURRENCY);
-    const results = await Promise.all(batch.map((url) => checkUrl(url, supabase)));
+    const results = await Promise.all(batch.map((url) => checkUrl(url, supabase, fetchPage)));
     for (const result of results) {
       if (result.ok) checked += 1;
       else failed += 1;

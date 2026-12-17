@@ -1,9 +1,12 @@
 import { after } from "next/server";
+import { reserveAiBudget } from "@/lib/ai/server/budget";
+import { createServiceClient } from "@/lib/supabase/service";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { DRAFT_RESPONSE_SCHEMA } from "@/lib/referrals/ai";
 import { resumeFacts } from "@/lib/referrals/facts";
 import { handleDraft } from "@/lib/referrals/server/draft-handler";
+import { loadActiveRuleTexts } from "@/lib/referrals/server/rules-queries";
 import { loadStyleExamples } from "@/lib/referrals/server/style-examples";
 import { loadResumeDraft } from "@/lib/resume/draft";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -63,6 +66,8 @@ export async function POST(request: Request) {
       return draft ? resumeFacts(draft) : null;
     },
     loadStyleExamples: (userId) => loadStyleExamples(supabase, userId),
+    loadRules: (userId) => loadActiveRuleTexts(supabase, userId),
+    reserveBudget: (uid) => reserveAiBudget(uid, "referral_draft"),
     generate: tracedGenerator({
       apiKey: process.env.GEMINI_API_KEY ?? "",
       feature: "referral_draft",
@@ -70,7 +75,7 @@ export async function POST(request: Request) {
       requestId: crypto.randomUUID(),
       // Written after the response is sent, so tracing never slows a draft down.
       sink: (trace) => {
-        if (userId) after(() => recordAiCall(supabase, userId!, trace));
+        if (userId) after(() => recordAiCall(createServiceClient(), userId!, trace));
       },
     }),
     saveDrafts: async (userId, askId, drafts) => {

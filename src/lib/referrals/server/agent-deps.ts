@@ -7,12 +7,13 @@ import type { AgentDeps } from "../agent/tools";
 import { dueToday } from "../stats";
 import type { Channel, MessageKind } from "../types";
 import { searchExperience } from "./search-experience";
+import { loadActiveRuleTexts } from "./rules-queries";
 import { loadStyleExamples } from "./style-examples";
 import type { EmbedInput } from "@/lib/ai/embed";
 
 const CHANNEL_FOR: Record<MessageKind, Channel> = { connection_note: "connection_note", ask: "message", follow_up: "message", thank_you: "message" };
 
-export function agentDeps(supabase: Supabase, userId: string, o: { now: Date; timeZone: string; useStyle: boolean; /** Set to give the agent the search tool. Left out unless the user opted in. */ search?: Pick<EmbedInput, "apiKey" | "fetchImpl" | "requestId" | "onTrace"> }): AgentDeps {
+export function agentDeps(supabase: Supabase, userId: string, o: { now: Date; timeZone: string; useStyle: boolean; /** Set to give the agent the writing-rules tool (only rules you turned on). */ useRules?: boolean; /** Set to give the agent the search tool. Left out unless the user opted in. */ search?: Pick<EmbedInput, "apiKey" | "fetchImpl" | "requestId" | "onTrace"> }): AgentDeps {
   return {
     listDueAsks: async () => {
       const asks = await supabase.from("referral_asks").select("*").eq("user_id", userId).not("next_action_at", "is", null);
@@ -86,6 +87,8 @@ export function agentDeps(supabase: Supabase, userId: string, o: { now: Date; ti
 
     // Left out entirely unless the user opted in, so the model can't even see the tool.
     ...(o.useStyle ? { loadStyleExamples: () => loadStyleExamples(supabase, userId) } : {}),
+
+    ...(o.useRules ? { loadWritingRules: () => loadActiveRuleTexts(supabase, userId) } : {}),
 
     ...(o.search ? { searchExperience: searchExperience(supabase, userId, o.search) } : {}),
 

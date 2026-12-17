@@ -73,6 +73,8 @@ Every page, public or signed in, follows the theme saved by the sidebar toggle, 
 
 One centered column on a plain surface: large headline, Google first, then email and password, with a near-black primary button. The log in / sign up switch sits in the top corner. A pale staircase with a single success dot on the top step runs along the bottom (`AuthHorizon`); it is the only decoration and appears nowhere else. The button and links on these screens say "Log in".
 
+The invite step (`/invite`) uses the same column: headline "One more step", one code field in monospace, the near-black "Activate account" button, and a quiet "Signed in as … · Log out" line. On the sign-up screen a code from an invite link shows as a quiet success-toned chip above the Google button. Settings → Invites is one bordered surface: a row of dots (filled green per joined friend) with "n of m used" and a "New code" button, then a table of codes with a status dot, who joined, and copy-link and revoke icon buttons with tooltips.
+
 ## Marketing landing page (`src/app/page.tsx`)
 
 Plain surfaces and the app's own tokens: headline over a rising line, the application journey chart, three small progress visuals, and a sharing panel. No glass or color blobs. All numbers there are fictional and labelled "Example data".

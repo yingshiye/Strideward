@@ -14,6 +14,10 @@ export default async function DashboardLayout({
 
   if (!user) redirect("/login");
 
+  // Accounts that haven't redeemed an invite code yet only see the invite step.
+  const { data: activation } = await supabase.from("account_activation").select("user_id").eq("user_id", user.id).maybeSingle();
+  if (!activation) redirect("/invite");
+
   const { count: changedCount } = await supabase
     .from("user_watchlist")
     .select("id", { count: "exact", head: true })

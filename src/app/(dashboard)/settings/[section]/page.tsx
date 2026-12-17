@@ -2,15 +2,17 @@ import { notFound, redirect } from "next/navigation";
 import { ConnectGoogleButton } from "@/components/features/settings/ConnectGoogleButton";
 import { GoalsSettings } from "@/components/features/settings/GoalsSettings";
 import { PlannerSettings } from "@/components/features/settings/PlannerSettings";
+import { InvitesPanel } from "@/components/features/settings/InvitesPanel";
 import { SettingsRow } from "@/components/features/settings/SettingsRow";
 import { SignOutButton } from "@/components/features/settings/SignOutRow";
+import { readInviteList } from "@/lib/invites/code";
 import { isUsableToken } from "@/lib/planner/capture-auth";
 import { CalendarSettings } from "@/components/features/settings/CalendarSettings";
 import { getCalendarSyncStatus, getGoals, getPreferences } from "@/lib/planner/server/queries";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { brand } from "@/lib/brand";
 
-const sections = ["planner", "calendar", "capture", "account"] as const;
+const sections = ["planner", "calendar", "capture", "invites", "account"] as const;
 
 function Panel({ title, intro, children }: { title: string; intro: string; children?: React.ReactNode }) {
   return (
@@ -88,6 +90,15 @@ export default async function SettingsSectionPage({ params }: { params: Promise<
             </p>
           )}
         </div>
+      </Panel>
+    );
+  }
+
+  if (section === "invites") {
+    const list = readInviteList((await supabase.rpc("list_my_invites")).data);
+    return (
+      <Panel title="Invites" intro={`${brand.productName} is invite-only. Each code works once. Send the link to a friend.`}>
+        <InvitesPanel initial={list} />
       </Panel>
     );
   }

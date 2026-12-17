@@ -15,6 +15,7 @@ const STEP_LABEL: Record<string, string> = {
   list_resumes: "Listed your resumes",
   get_resume_facts: "Read the resume",
   get_style_examples: "Read your sent messages",
+  get_writing_rules: "Read your writing rules",
   check_draft: "Checked a draft",
   save_draft: "Saved a draft",
 };
@@ -52,7 +53,7 @@ export function PrepareDraftsButton({ onPhase }: { onPhase: (p: Phase) => void }
     setRunning(true);
     onPhase({ type: "running" });
     try {
-      const res = await fetch("/api/referrals/agent", { method: "POST" });
+      const res = await fetch("/api/referrals/agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ useRules: true }) });
       const body = (await res.json().catch(() => null)) as { runId?: string; message?: string } | null;
       // 202: started. 409: one is already running (maybe from another tab), so follow that one instead.
       if ((res.status === 202 || res.status === 409) && body?.runId) {

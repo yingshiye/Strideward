@@ -39,6 +39,7 @@ function deps(over: Partial<DraftDeps> & { rows?: [number, number] } = {}) {
     countDraftRowsSince: async (_u, since) => (over.rows ?? [0, 0])[Date.parse(since) === NOW.getTime() - 60_000 ? 0 : 1],
     loadAsk: async (_u, id) => (id === ASK ? ASK_INPUTS : null),
     loadResume: async (_u, id) => (id === RESUME ? RESUME_FACTS : null),
+    reserveBudget: async () => ({ ok: true }),
     generate: async (p) => {
       prompts.push(p);
       return GOOD;
@@ -193,4 +194,53 @@ test("if loading style examples fails, drafting still works without them", async
   const res = await handleDraft(post({ ...valid, useStyle: true }), d);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).styledBy, 0);
+});
+
+test("writing rules are loaded only when asked for, go in the prompt, and are counted in the reply", async () => {
+  const calls: string[] = [];
+  const { d, prompts } = deps({
+    loadRules: async (u) => {
+      calls.push(u);
+      return [{ text: "Keep follow-ups to two short sentences.", kind: "follow_up" }];
+    },
+  });
+  const off = await (await handleDraft(post(valid), d)).json();
+  assert.equal(off.rulesUsed, 0);
+  assert.equal(calls.length, 0);
+  assert.doesNotMatch(prompts[0], /MY WRITING RULES/);
+
+  const on = await (await handleDraft(post({ ...valid, useRules: true }), d)).json();
+  assert.deepEqual(calls, [USER]);
+  assert.equal(on.rulesUsed, 1);
+  assert.match(prompts[1], /MY WRITING RULES\n- \(follow-up\) Keep follow-ups to two short sentences\./);
+  assert.equal((await handleDraft(post({ ...valid, useRules: "yes" }), d)).status, 400);
+});
+
+test("if loading writing rules fails, drafting still works without them", async () => {
+  const orig = console.error;
+  console.error = () => {};
+  const { d } = deps({ loadRules: async () => { throw new Error("db down"); } });
+  const res = await handleDraft(post({ ...valid, useRules: true }), d);
+  console.error = orig;
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).rulesUsed, 0);
+});
+
+test("a refused AI budget stops the draft before the model and saves nothing", async () => {
+  const { d, saved, prompts } = deps({ reserveBudget: async () => ({ ok: false, status: 503, code: "ai_paused", message: "Paused.", retryAfterSec: 3600 }) });
+  const res = await handleDraft(post(valid), d);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("retry-after"), "3600");
+  assert.equal(prompts.length + saved.length, 0);
+});
+
+test("clampRole and clampPerson bound the free-text fields that go into the prompt", async () => {
+  const { clampRole, clampPerson } = await import("./draft-handler");
+  const long = "x".repeat(5000);
+  const r = clampRole({ company: long, role: long, jobRef: long });
+  assert.deepEqual([r.company.length, r.role.length, r.jobRef?.length], [200, 200, 200]);
+  assert.equal(clampRole({ company: "Acme", role: "Intern", jobRef: null }).jobRef, null);
+  const p = clampPerson({ fullName: long, title: long, company: long, relationship: "alumni" as never, hook: long });
+  assert.deepEqual([p.fullName.length, p.title?.length, p.company?.length, p.hook?.length], [200, 200, 200, 500]);
+  assert.equal(clampPerson({ fullName: "A", title: null, company: null, relationship: "alumni" as never, hook: null }).hook, null);
 });

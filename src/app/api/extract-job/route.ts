@@ -1,5 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { GeminiError } from "@/lib/ai/gemini";
+import { reserveAiBudget } from "@/lib/ai/server/budget";
+import { createServiceClient } from "@/lib/supabase/service";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -63,6 +65,14 @@ export async function POST(request: NextRequest) {
 
   const trimmedJd = jdText.trim().slice(0, MAX_JD_CHARS);
 
+  const budget = await reserveAiBudget(userData.user.id, "extract_job");
+  if (!budget.ok) {
+    return NextResponse.json(
+      { error: budget.message, code: budget.code },
+      { status: budget.status, headers: { "Retry-After": String(budget.retryAfterSec) } },
+    );
+  }
+
   let extracted: ExtractedJob;
   try {
     const generate = tracedGenerator({
@@ -70,7 +80,7 @@ export async function POST(request: NextRequest) {
       feature: "extract_job",
       schema: EXTRACTED_JOB_SCHEMA,
       requestId: crypto.randomUUID(),
-      sink: (trace) => after(() => recordAiCall(supabase, userData.user.id, trace)),
+      sink: (trace) => after(() => recordAiCall(createServiceClient(), userData.user.id, trace)),
     });
     extracted = (await generate(
       `Extract structured fields from this job posting. Leave a field as an empty string if the posting doesn't state it — never guess.\n\n${trimmedJd}`,

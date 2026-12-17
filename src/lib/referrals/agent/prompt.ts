@@ -36,8 +36,14 @@ export const AGENT_SYSTEM = [
 export const SEARCH_RULE =
   "If search_my_experience is available: after reading the resume facts, if the job asks for something they don't cover, call it ONCE per ask with a short plain-words query. Use a match only if it truly fits; never stretch one. It may return nothing, then leave that topic out.";
 
-export const agentSystem = (tools: readonly { name: string }[]): string =>
-  tools.some((t) => t.name === "search_my_experience") ? `${AGENT_SYSTEM}\n\n${SEARCH_RULE}` : AGENT_SYSTEM;
+/** Likewise for the writing rules: the line exists only when the tool does. */
+export const RULES_RULE =
+  "If get_writing_rules is available: call it ONCE before writing and follow each rule for the kind of message it names. They are the student's own style choices and are NOT facts. If a rule conflicts with a writing rule above (greeting, length, facts, sign-off), the writing rule above wins.";
+
+export const agentSystem = (tools: readonly { name: string }[]): string => {
+  const has = (n: string) => tools.some((t) => t.name === n);
+  return [AGENT_SYSTEM, ...(has("search_my_experience") ? [SEARCH_RULE] : []), ...(has("get_writing_rules") ? [RULES_RULE] : [])].join("\n\n");
+};
 
 export type AgentModelOptions = {
   apiKey: string;

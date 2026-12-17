@@ -24,6 +24,19 @@ export default async function globalSetup() {
   const body = (await res.json()) as { user?: { id?: string } };
   const userId = body.user?.id ?? null;
 
+  // The app is invite-only: a new account sees nothing until it is activated. Activate the throwaway user with the
+  // service role (local only, see loadLocalEnv). Without that key the specs would stop at the invite screen.
+  if (userId && env.serviceRoleKey) {
+    const act = await fetch(`${env.url}/rest/v1/account_activation`, {
+      method: "POST",
+      headers: { apikey: env.serviceRoleKey, Authorization: `Bearer ${env.serviceRoleKey}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ user_id: userId }),
+    });
+    if (!act.ok) throw new Error(`e2e: could not activate the test user (${act.status}): ${await act.text()}`);
+  } else {
+    console.warn("e2e: SUPABASE_SERVICE_ROLE_KEY is not set, so the test user is not activated and specs will stop at /invite.");
+  }
+
   writeFileSync(join(process.cwd(), "e2e", ".auth-user.json"), JSON.stringify({ email, password, userId }, null, 2));
   console.log(`e2e: created local test user ${email}`);
 }

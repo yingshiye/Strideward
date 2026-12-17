@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: `Create account — ${brand.productName}`,
 };
 
-export default function SignupPage() {
-  return <SignupForm />;
+export default async function SignupPage({ searchParams }: { searchParams: Promise<{ code?: string | string[] }> }) {
+  const { code } = await searchParams;
+  return <SignupForm inviteCode={typeof code === "string" ? code : null} />;
 }

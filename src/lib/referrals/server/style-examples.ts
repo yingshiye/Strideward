@@ -3,6 +3,7 @@
 import type { Tables } from "@/types/supabase";
 import type { Supabase } from "@/lib/planner/server/context";
 import { selectExamples, type SentMessage, type StyleExample } from "../style";
+import { selectEditPairs, type EditPair } from "../style-rules";
 import { asSentence, firstNameOf, renderTemplate, templatesForKind } from "../templates";
 
 /** How many recent sent messages to consider; most are filtered out as templates or lightly edited drafts. */
@@ -55,7 +56,8 @@ export function assembleSentMessages(input: { sent: Sent[]; drafts: Draft[]; ask
   return out;
 }
 
-export async function loadStyleExamples(supabase: Supabase, userId: string): Promise<StyleExample[]> {
+/** The messages you sent, joined with who they went to and what they started from. Newest first. */
+export async function loadSentMessages(supabase: Supabase, userId: string): Promise<SentMessage[]> {
   const sent = await supabase
     .from("referral_messages")
     .select("ask_id,kind,body,source,sent_at")
@@ -81,5 +83,14 @@ export async function loadStyleExamples(supabase: Supabase, userId: string): Pro
   if (contacts.error) throw contacts.error;
   if (apps.error) throw apps.error;
 
-  return selectExamples(assembleSentMessages({ sent: sent.data, drafts: drafts.data, asks: asks.data, contacts: contacts.data, apps: apps.data }));
+  return assembleSentMessages({ sent: sent.data, drafts: drafts.data, asks: asks.data, contacts: contacts.data, apps: apps.data });
+}
+
+export async function loadStyleExamples(supabase: Supabase, userId: string): Promise<StyleExample[]> {
+  return selectExamples(await loadSentMessages(supabase, userId));
+}
+
+/** Redacted (AI draft, what you sent) pairs for the messages you edited before sending. */
+export async function loadEditPairs(supabase: Supabase, userId: string): Promise<EditPair[]> {
+  return selectEditPairs(await loadSentMessages(supabase, userId));
 }

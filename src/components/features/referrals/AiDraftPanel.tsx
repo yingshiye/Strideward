@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { DraftSuccess } from "@/lib/referrals/server/draft-handler";
 import { getStyleExamples, saveRoleJobDescription } from "@/lib/referrals/server/actions";
+import { getActiveStyleRules } from "@/lib/referrals/server/rules-actions";
 import type { StyleExample } from "@/lib/referrals/style";
 import { cn } from "@/lib/utils";
 import { errorText } from "./messages";
@@ -15,6 +16,7 @@ import { errorText } from "./messages";
 const RESUME_KEY = "strideward.referrals.resumeId";
 const MAX_JD_CHARS = 20_000;
 const STYLE_KEY = "strideward.referrals.useStyle";
+const RULES_KEY = "strideward.referrals.useRules";
 
 /**
  * "Draft with AI" for one ask: pick a resume, and the server drafts all four messages from the role's
@@ -50,6 +52,9 @@ export function AiDraftPanel({
   const [examples, setExamples] = useState<StyleExample[] | null>(null);
   const [styleOn, setStyleOn] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(STYLE_KEY) === "1");
   const [showSent, setShowSent] = useState(false);
+  // null while loading; how many writing rules you have turned on.
+  const [ruleCount, setRuleCount] = useState<number | null>(null);
+  const [rulesOn, setRulesOn] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(RULES_KEY) === "1");
 
   const canDraft = hasJd && resumes.length > 0;
   useEffect(() => {
@@ -58,6 +63,9 @@ export function AiDraftPanel({
     getStyleExamples().then((res) => {
       if (live) setExamples(res.ok ? res.data.examples : []);
     });
+    getActiveStyleRules().then((res) => {
+      if (live) setRuleCount(res.ok ? res.data.rules.length : 0);
+    });
     return () => {
       live = false;
     };
@@ -65,6 +73,14 @@ export function AiDraftPanel({
 
   const styleAvailable = (examples?.length ?? 0) > 0;
   const useStyle = styleAvailable && styleOn;
+
+  const useRules = (ruleCount ?? 0) > 0 && rulesOn;
+
+  function toggleRules() {
+    const next = !rulesOn;
+    setRulesOn(next);
+    window.localStorage.setItem(RULES_KEY, next ? "1" : "0");
+  }
 
   function toggleStyle() {
     const next = !styleOn;
@@ -93,7 +109,7 @@ export function AiDraftPanel({
       const res = await fetch("/api/referrals/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ askId, resumeId, premium, useStyle }),
+        body: JSON.stringify({ askId, resumeId, premium, useStyle, useRules }),
       });
       const body = (await res.json().catch(() => null)) as (DraftSuccess & { error?: string; message?: string }) | null;
       if (!res.ok || !body?.drafts) {
@@ -219,6 +235,23 @@ export function AiDraftPanel({
                 Copies go to Gemini with names, company, role and job ID replaced. Nothing else from your messages is changed.
               </span>
             </div>
+          )}
+        </div>
+      )}
+      {ruleCount !== null && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs">
+          <label className={cn("flex items-center gap-1.5", ruleCount > 0 ? "text-foreground" : "text-muted-foreground")}>
+            <input type="checkbox" checked={useRules} disabled={ruleCount === 0} onChange={toggleRules} className="size-3.5 accent-[var(--primary)]" />
+            Use my writing rules
+          </label>
+          {ruleCount > 0 ? (
+            <span className="text-muted-foreground">
+              {ruleCount} on · only the rule sentences go to the AI
+            </span>
+          ) : (
+            <span className="text-muted-foreground">
+              Turn rules on under <Link href="/referrals" className="underline underline-offset-2 hover:text-foreground">Your writing rules</Link>
+            </span>
           )}
         </div>
       )}

@@ -1,5 +1,6 @@
 // Shared plumbing for planner server code: auth, validation, error mapping, change log.
 import { z } from "zod";
+import { isActivated } from "@/lib/invites/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Json } from "@/types/supabase";
 import type { ActionError, ActionResult } from "../schemas";
@@ -30,6 +31,8 @@ export async function getCtx(): Promise<Ctx | null> {
   const supabase = await getSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
+  // Accounts that haven't redeemed an invite get no planner access (the database refuses them too).
+  if (!(await isActivated(supabase, user.id))) return null;
   let cached: PrefsRow | null = null;
   return {
     supabase,

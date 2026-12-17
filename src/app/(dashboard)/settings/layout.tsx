@@ -4,6 +4,7 @@ import { brand } from "@/lib/brand";
 import { isUsableToken } from "@/lib/planner/capture-auth";
 import { getCalendarSyncStatus, getPreferences } from "@/lib/planner/server/queries";
 import { formatWorkRange, zoneCity } from "@/lib/planner/settings";
+import { readInviteList } from "@/lib/invites/code";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,8 @@ export default async function SettingsLayout({ children }: { children: React.Rea
 
   const prefs = await getPreferences(supabase, user.id);
   const sync = await getCalendarSyncStatus(supabase, user.id, new Date());
+  const invites = readInviteList((await supabase.rpc("list_my_invites")).data);
+  const joined = invites.codes.filter((c) => c.usedAt).length;
   const captureOn = isUsableToken(process.env.PLANNER_CAPTURE_TOKEN) && !!process.env.PLANNER_CAPTURE_USER_ID;
   const hasGoogle = (user.identities ?? []).some((i) => i.provider === "google");
 
@@ -22,6 +25,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
       ? { tone: "on", lines: ["Connected", `${sync.upcomingEvents} upcoming`] }
       : { tone: "off", lines: ["Not connected"] },
     capture: { tone: captureOn ? "on" : "off", lines: [captureOn ? "On" : "Off (optional)"] },
+    invites: { tone: invites.quota > invites.codes.length ? "on" : "off", lines: [`${joined} joined`, `${Math.max(0, invites.quota - invites.codes.length)} left`] },
     account: { tone: hasGoogle ? "on" : "off", lines: [hasGoogle ? "Google connected" : "Google not connected"] },
   };
 

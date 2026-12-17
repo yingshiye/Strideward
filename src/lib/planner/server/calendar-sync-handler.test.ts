@@ -15,7 +15,7 @@ function setup(over: { lastUsedAt?: string | null; active?: boolean } = {}) {
   const deps: SyncDeps = {
     now: () => NOW,
     findIntegration: async (h) => { calls.lookups.push(h); return over.active === false || h !== hash ? null : { id: "i1", userId: "u1", lastUsedAt: over.lastUsedAt ?? null }; },
-    touch: async () => { calls.touched++; },
+    claim: async () => { calls.touched++; return true; },
     apply: async (_u, rows) => { calls.applied++; calls.lastRows = rows.length; return { upserted: rows.length, deleted: 2 }; },
   };
   const req = (body: unknown, headers: Record<string, string> = {}, raw?: string) =>
@@ -103,4 +103,12 @@ test("bad events are skipped and reported, not fatal; counts reflect valid rows 
   const body = { ...good, events: [...good.events, { title: "Back", start: "2026-11-05T12:00:00-08:00", end: "2026-11-05T11:00:00-08:00" }] };
   const res = await handleCalendarSync(s.req(body), s.deps);
   assert.deepEqual(await res.json(), { ok: true, upserted: 1, deleted: 2, skipped: 1 });
+});
+
+test("when the slot cannot be claimed (token revoked or account deactivated meanwhile, or a parallel sync won) nothing is written", async () => {
+  const s = setup();
+  s.deps.claim = async () => false;
+  const res = await handleCalendarSync(s.req(good), s.deps);
+  assert.equal(res.status, 429);
+  assert.equal(s.calls.applied, 0);
 });

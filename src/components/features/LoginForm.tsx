@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { GoogleIcon } from "@/components/ui/google-icon";
+import { Turnstile, TURNSTILE_SITE_KEY } from "@/components/features/auth/Turnstile";
 import { AuthDivider } from "@/components/features/auth/AuthDivider";
 import { AuthScreen } from "@/components/features/auth/AuthHeading";
 
@@ -17,6 +18,8 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaRound, setCaptchaRound] = useState(0);
   const router = useRouter();
   const searchParams = useSearchParams();
   const resetSuccess = searchParams.get("reset") === "success";
@@ -24,13 +27,19 @@ export function LoginForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (TURNSTILE_SITE_KEY && !captcha) {
+      setError("Please wait for the security check to finish, then try again.");
+      return;
+    }
     setLoading(true);
 
     const supabase = getSupabaseBrowserClient();
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
+      options: captcha ? { captchaToken: captcha } : undefined,
     });
+    setCaptchaRound((n) => n + 1);
 
     if (error) {
       setError(error.message);
@@ -115,6 +124,7 @@ export function LoginForm() {
             autoComplete="current-password"
           />
         </div>
+        <Turnstile onToken={setCaptcha} resetKey={captchaRound} />
         {error && (
           <p role="alert" className="text-sm text-danger-text">
             {error}

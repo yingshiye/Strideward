@@ -4,7 +4,8 @@
 import { z } from "zod";
 import { countChars, CONNECTION_NOTE_FREE, CONNECTION_NOTE_PREMIUM, MESSAGE_LIMIT } from "./checks";
 import type { StyleExample } from "./style";
-import { RELATIONSHIP_LABEL, type Relationship } from "./types";
+import { kindLabel } from "./style-rules";
+import { RELATIONSHIP_LABEL, type MessageKind, type Relationship } from "./types";
 
 export const MAX_JD_CHARS_FOR_DRAFT = 12_000;
 export const MAX_FACTS_CHARS = 6_000;
@@ -20,6 +21,8 @@ export type DraftInput = {
   premium: boolean;
   /** Your own past messages, redacted, to copy the voice from. Never a source of facts. */
   examples?: readonly StyleExample[];
+  /** Writing rules you turned on. Style only: they lose to every hard rule and are never a source of facts. */
+  rules?: readonly { text: string; kind: MessageKind | null }[];
 };
 
 /** Keep whole facts, in order, until the character budget runs out. */
@@ -42,6 +45,7 @@ export function buildDraftPrompt(input: DraftInput): string {
     .map((f) => `[${f.id}] ${f.text}`)
     .join("\n");
   const examples = input.examples ?? [];
+  const rules = input.rules ?? [];
   const myFirst = input.me.name?.split(/\s+/)[0];
   const signOff = myFirst
     ? examples.length > 0
@@ -74,6 +78,11 @@ export function buildDraftPrompt(input: DraftInput): string {
           '- In MY PAST MESSAGES, <name>, <company>, <role> and <job id> stand for details that were removed. Never write them in your output; use the real details from JOB and PERSON.',
         ]
       : []),
+    ...(rules.length > 0
+      ? [
+          "- MY WRITING RULES below are habits I chose. Follow each one for the kind of message it names, but only where it does not break a hard rule above (greeting, length, facts, the ask's required parts). They are not facts and never give you something new to claim.",
+        ]
+      : []),
     "",
     "JOB",
     `Company: ${input.role.company}`,
@@ -98,6 +107,7 @@ export function buildDraftPrompt(input: DraftInput): string {
     ...(examples.length > 0
       ? ["", "MY PAST MESSAGES", ...examples.map((e) => `(${e.kind.replace("_", " ")})\n${e.text}`)]
       : []),
+    ...(rules.length > 0 ? ["", "MY WRITING RULES", ...rules.map((r) => `- (${kindLabel(r.kind)}) ${r.text}`)] : []),
   ]
     .filter((line) => line !== null)
     .join("\n");

@@ -250,3 +250,19 @@ test("a draft that already exists from an earlier run is refused with a skip ins
   await refuses(call(tools, "save_draft", { ask_id: "a1", resume_id: "r1", kind: "follow_up", body: GOOD }), /already exists from an earlier run/);
   assert.equal(saved.length, 0);
 });
+
+test("the writing-rules tool exists only when rules were provided, and returns kinds and texts", async () => {
+  assert.ok(!buildTools(deps().d).tools.some((t) => t.declaration.name === "get_writing_rules"));
+  const { tools } = buildTools(deps({ loadWritingRules: async () => [{ text: "Keep follow-ups to two short sentences.", kind: "follow_up" }, { text: "Never open with a compliment.", kind: null }] }).d);
+  const r = (await call(tools, "get_writing_rules", {})) as { rules: { applies_to: string; rule: string }[] };
+  assert.deepEqual(r.rules.map((x) => x.applies_to), ["follow_up", "any"]);
+  assert.match(r.rules[0].rule, /two short sentences/);
+  const none = (await call(buildTools(deps({ loadWritingRules: async () => [] }).d).tools, "get_writing_rules", {})) as { note: string };
+  assert.match(none.note, /No rules/);
+});
+
+test("the system prompt mentions the writing rules only when that tool is offered", async () => {
+  const { agentSystem, RULES_RULE } = await import("./prompt");
+  assert.ok(!agentSystem([{ name: "list_due_asks" }]).includes(RULES_RULE));
+  assert.ok(agentSystem([{ name: "get_writing_rules" }]).includes(RULES_RULE));
+});
