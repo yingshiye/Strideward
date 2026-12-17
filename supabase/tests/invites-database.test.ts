@@ -107,7 +107,7 @@ async function main() {
     const good = await redeem(friend.client, live[0].toLowerCase().replace(/(.{4})/, "$1-"));
     check("a valid code (typed lower-case with a dash) activates the account", good.result.ok && (await activated(admin, friend.id)));
     const row = (await admin.from("account_activation").select("invited_by,invite_quota").eq("user_id", friend.id)).data?.[0];
-    check("the new account records who invited it, with the default quota", row?.invited_by === owner.id && row?.invite_quota === 5);
+    check("the new account records who invited it, with no invites of their own", row?.invited_by === owner.id && row?.invite_quota === 0);
     check("redeeming again is harmless", (await redeem(friend.client, live[1])).result.ok);
     check("…and does not spend a second code", ((await admin.from("invite_codes").select("id").eq("code", live[1]).is("used_at", null)).data ?? []).length === 1);
     const after = readInviteList((await owner.client.rpc("list_my_invites")).data);
@@ -119,8 +119,11 @@ async function main() {
     check("a used code is invalid for the next person", !reuse.result.ok && reuse.result.reason === "invalid");
 
     // 4. The new member can invite too, and cannot see the owner's codes.
+    const noQuota = await create(friend.client);
+    check("a new member cannot invite anyone by default (no invite tree)", !noQuota.ok && noQuota.reason === "quota");
+    await admin.from("account_activation").update({ invite_quota: 1 }).eq("user_id", friend.id);
     const friendCode = await create(friend.client);
-    check("the new member can make a code", friendCode.ok);
+    check("…until the service role gives them a quota", friendCode.ok);
     check("the new member sees only their own codes", readInviteList((await friend.client.rpc("list_my_invites")).data).codes.length === 1);
     check("the owner cannot revoke the new member's code", (await owner.client.rpc("revoke_invite_code", { p_id: (await admin.from("invite_codes").select("id").eq("created_by", friend.id)).data![0].id })).data === false);
 

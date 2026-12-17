@@ -52,7 +52,7 @@ async function main() {
   const stranger = await makeUser(admin, `gate-stranger-${stamp}@example.test`);
   const member = await makeUser(admin, `gate-member-${stamp}@example.test`);
   const cleanup = [stranger.id, member.id];
-  await admin.from("account_activation").insert({ user_id: member.id });
+  await admin.from("account_activation").insert({ user_id: member.id, invite_quota: 2 });
 
   try {
     // 1. The member works normally, and the stranger's own rows (planted by the service role) stay invisible to them.
@@ -98,7 +98,6 @@ async function main() {
     check("…and works for an activated one", !made.error, made.error?.message);
 
     // 4. Redeeming a code switches everything on, immediately.
-    await admin.from("account_activation").insert({ user_id: member.id }).then(() => undefined, () => undefined);
     const code = await member.client.rpc("create_invite_code");
     const value = (code.data as { code?: string } | null)?.code ?? "";
     check("(setup) the member makes a code", value.length === 8, JSON.stringify(code.error));
