@@ -18,7 +18,6 @@ if (!/(127\.0\.0\.1|localhost)/.test(DB)) {
 // Tables with a user_id that are deliberately not gated.
 const TABLES_NOT_GATED: Record<string, string> = {
   account_activation: "how the gate itself is read; users may read only their own row",
-  ai_usage: "read-only for users (their own usage); no write policy exists",
   invite_attempts: "no grants for users at all",
   access_settings: "global setting, no grants for users",
 };

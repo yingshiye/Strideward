@@ -76,6 +76,24 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
   });
 const err = (status: number, error: string, message: string, headers?: Record<string, string>) => json(status, { error, message }, headers);
 
+// The reservation charges a fixed cost, so what goes into the prompt must be bounded too: these fields are free text
+// the user controls and the prompt repeats some of them several times.
+const FIELD_MAX = 200;
+const HOOK_MAX = 500;
+const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
+export function clampRole(r: DraftInput["role"]): DraftInput["role"] {
+  return { company: cut(r.company, FIELD_MAX), role: cut(r.role, FIELD_MAX), jobRef: r.jobRef === null ? null : cut(r.jobRef, FIELD_MAX) };
+}
+export function clampPerson(p: DraftInput["person"]): DraftInput["person"] {
+  return {
+    ...p,
+    fullName: cut(p.fullName, FIELD_MAX),
+    title: p.title === null ? null : cut(p.title, FIELD_MAX),
+    company: p.company === null ? null : cut(p.company, FIELD_MAX),
+    hook: p.hook === null ? null : cut(p.hook, HOOK_MAX),
+  };
+}
+
 export async function handleDraft(request: Request, deps: DraftDeps): Promise<Response> {
   const userId = await deps.getUserId();
   if (!userId) return err(401, "unauthenticated", "Your session expired. Sign in again.");
@@ -144,8 +162,8 @@ export async function handleDraft(request: Request, deps: DraftDeps): Promise<Re
 
     const input: DraftInput = {
       jd: ask.jd,
-      role: ask.role,
-      person: ask.person,
+      role: clampRole(ask.role),
+      person: clampPerson(ask.person),
       me: { name: resume.name, school: resume.school },
       facts: resume.facts,
       premium,

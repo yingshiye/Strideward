@@ -75,7 +75,6 @@ async function main() {
       ["planner_integrations", (id) => ({ user_id: id, kind: "calendar_sync", token_hash: `${id}`.replace(/-/g, "").padEnd(64, "a") })],
       ["referral_contacts", (id) => ({ user_id: id, full_name: "x" })],
       ["study_task_progress", (id) => ({ user_id: id, task_id: "two-sum" })],
-      ["agent_runs", (id) => ({ user_id: id })],
     ];
     for (const [table, row] of inserts) {
       const ok = await member.client.from(table as never).insert(row(member.id) as never);

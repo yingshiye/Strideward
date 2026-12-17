@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { GeminiError } from "@/lib/ai/gemini";
 import { reserveAiBudget } from "@/lib/ai/server/budget";
+import { createServiceClient } from "@/lib/supabase/service";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest) {
       feature: "extract_job",
       schema: EXTRACTED_JOB_SCHEMA,
       requestId: crypto.randomUUID(),
-      sink: (trace) => after(() => recordAiCall(supabase, userData.user.id, trace)),
+      sink: (trace) => after(() => recordAiCall(createServiceClient(), userData.user.id, trace)),
     });
     extracted = (await generate(
       `Extract structured fields from this job posting. Leave a field as an empty string if the posting doesn't state it — never guess.\n\n${trimmedJd}`,

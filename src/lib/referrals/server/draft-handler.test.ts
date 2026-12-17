@@ -233,3 +233,14 @@ test("a refused AI budget stops the draft before the model and saves nothing", a
   assert.equal(res.headers.get("retry-after"), "3600");
   assert.equal(prompts.length + saved.length, 0);
 });
+
+test("clampRole and clampPerson bound the free-text fields that go into the prompt", async () => {
+  const { clampRole, clampPerson } = await import("./draft-handler");
+  const long = "x".repeat(5000);
+  const r = clampRole({ company: long, role: long, jobRef: long });
+  assert.deepEqual([r.company.length, r.role.length, r.jobRef?.length], [200, 200, 200]);
+  assert.equal(clampRole({ company: "Acme", role: "Intern", jobRef: null }).jobRef, null);
+  const p = clampPerson({ fullName: long, title: long, company: long, relationship: "alumni" as never, hook: long });
+  assert.deepEqual([p.fullName.length, p.title?.length, p.company?.length, p.hook?.length], [200, 200, 200, 500]);
+  assert.equal(clampPerson({ fullName: "A", title: null, company: null, relationship: "alumni" as never, hook: null }).hook, null);
+});

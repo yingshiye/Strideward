@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { reserveAiBudget } from "@/lib/ai/server/budget";
+import { createServiceClient } from "@/lib/supabase/service";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { DRAFT_RESPONSE_SCHEMA } from "@/lib/referrals/ai";
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
       requestId: crypto.randomUUID(),
       // Written after the response is sent, so tracing never slows a draft down.
       sink: (trace) => {
-        if (userId) after(() => recordAiCall(supabase, userId!, trace));
+        if (userId) after(() => recordAiCall(createServiceClient(), userId!, trace));
       },
     }),
     saveDrafts: async (userId, askId, drafts) => {

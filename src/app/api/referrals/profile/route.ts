@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { reserveAiBudget } from "@/lib/ai/server/budget";
+import { createServiceClient } from "@/lib/supabase/service";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { tracedGenerator } from "@/lib/ai/traced-generate";
 import { historyFrom, PROFILE_RESPONSE_SCHEMA } from "@/lib/referrals/profile";
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
       schema: PROFILE_RESPONSE_SCHEMA,
       requestId: crypto.randomUUID(),
       sink: (trace) => {
-        if (userId) after(() => recordAiCall(supabase, userId!, trace));
+        if (userId) after(() => recordAiCall(createServiceClient(), userId!, trace));
       },
     }),
   });

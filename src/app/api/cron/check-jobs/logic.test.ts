@@ -8,13 +8,23 @@ import { isAuthorized, runCheckJobs } from "./logic";
 // fanning out per-URL (that fan-out is exercised by the live curl checks
 // documented in the PR, not here — this covers the route's top-level
 // auth/error contract).
+// Stands in for `.select(...).order(...).range(from, to)`: serves the rows (or the error) in pages like the real API.
+function pages(result: { data: unknown; error: unknown }) {
+  return {
+    order: () => ({
+      range: (from: number, to: number) =>
+        Promise.resolve(result.error ? result : { data: Array.isArray(result.data) ? result.data.slice(from, to + 1) : result.data, error: null }),
+    }),
+  };
+}
+
 function fakeSupabase(result: { data: unknown; error: unknown }) {
   return {
     from(table: string) {
       assert.equal(table, "user_watchlist");
       return {
         select(_cols: string) {
-          return Promise.resolve(result);
+          return pages(result);
         },
       };
     },
@@ -78,11 +88,11 @@ function watchlistDb(rows: { url: string; user_id: string }[], activated: string
     from(table: string) {
       if (table === "user_watchlist") {
         return {
-          select: () => Promise.resolve({ data: rows, error: null }),
+          select: () => pages({ data: rows, error: null }),
           update: () => ({ eq: (_c: string, url: string) => (flagged.push(url), Promise.resolve({ error: null })) }),
         };
       }
-      if (table === "account_activation") return { select: () => Promise.resolve({ data: activated.map((user_id) => ({ user_id })), error: null }) };
+      if (table === "account_activation") return { select: () => pages({ data: activated.map((user_id) => ({ user_id })), error: null }) };
       if (table === "url_snapshots") {
         return {
           select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }),
@@ -128,9 +138,19 @@ test("runCheckJobs treats a non-2xx page as unchanged, and a failed activation l
   assert.equal((await runCheckJobs(db, async (u) => ({ status: 404, text: "", finalUrl: u }))).status, 200);
   assert.deepEqual(upserts, []);
   const broken = {
-    from: (t: string) => (t === "user_watchlist" ? { select: () => Promise.resolve({ data: [{ url: "https://jobs.example.com/x", user_id: "u1" }], error: null }) } : { select: () => Promise.resolve({ data: null, error: { message: "boom" } }) }),
+    from: (t: string) => (t === "user_watchlist" ? { select: () => pages({ data: [{ url: "https://jobs.example.com/x", user_id: "u1" }], error: null }) } : { select: () => pages({ data: null, error: { message: "boom" } }) }),
   } as unknown as SupabaseClient<Database>;
   const r = await runCheckJobs(broken, async (u) => ({ status: 200, text: "", finalUrl: u }));
   assert.equal(r.status, 500);
   assert.equal(JSON.stringify(r.body).includes("boom"), false);
+});
+
+test("runCheckJobs reads past the 1000-row page limit, for both the watchlist and the activated accounts", async () => {
+  const rows = Array.from({ length: 2500 }, (_, i) => ({ url: `https://jobs.example.com/p${i}`, user_id: `u${i}` }));
+  const { db } = watchlistDb(rows, rows.map((r) => r.user_id));
+  const fetched = new Set<string>();
+  const { status, body } = await runCheckJobs(db, async (u) => (fetched.add(u), { status: 200, text: "page", finalUrl: u }));
+  assert.equal(status, 200);
+  assert.equal(fetched.size, 2500);
+  assert.equal(body.checked, 2500);
 });

@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { reserveAiBudget } from "@/lib/ai/server/budget";
+import { createServiceClient } from "@/lib/supabase/service";
 import { recordAiCall } from "@/lib/ai/server/ai-calls";
 import { generateRulesWithClaude, handleSuggestRules, RULES_FEATURE } from "@/lib/referrals/server/rules-handler";
 import { loadStyleRules } from "@/lib/referrals/server/rules-queries";
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
         apiKey: process.env.ANTHROPIC_API_KEY ?? "",
         requestId: crypto.randomUUID(),
         // Written after the response is sent, so tracing never slows this down.
-        sink: (trace) => after(() => recordAiCall(supabase, userId ?? "", trace)),
+        sink: (trace) => after(() => recordAiCall(createServiceClient(), userId ?? "", trace)),
       }),
     // The unique index is on lower(btrim(text)), which upsert can't name, so insert one by one and skip duplicates (23505).
     saveSuggested: async (uid, rules) => {
